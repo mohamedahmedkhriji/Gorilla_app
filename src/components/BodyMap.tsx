@@ -10,7 +10,6 @@ import {
   BODY_MAP_BODY_PREFERENCE_CHANGED_EVENT,
   resolveBodyMapBody,
   resolvePreferredBodyMapBody,
-  setStoredBodyMapBodyPreference,
   type BodyMapBody,
 } from '../lib/body-map-body';
 import { getStoredAppUser, STORED_USER_CHANGED_EVENT } from '../shared/authStorage';
@@ -137,11 +136,6 @@ export default function BodyMap({
             onMuscle={onMuscle}
             selected={selected}
             view={view}
-            allowBodySwitch={!body}
-            onToggleBody={(nextBody) => {
-              setStoredBodyMapBodyPreference(nextBody);
-              setStoredBody(nextBody);
-            }}
             onWebGLUnsupported={() => setWebGLFailed(true)}
           />
         </Suspense>

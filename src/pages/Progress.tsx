@@ -154,13 +154,6 @@ export function Progress({
             placement: 'top' as const,
           },
           {
-            id: 'overload',
-            targetId: 'progress_overload_card',
-            title: 'Progress the next block',
-            body: 'RepSet suggests your next overload targets here based on your plan and recent training.',
-            placement: 'top' as const,
-          },
-          {
             id: 'profile_tab',
             targetId: 'nav_profile',
             title: 'Go to Profile',
@@ -217,13 +210,6 @@ export function Progress({
             targetId: 'progress_biweekly_report_button',
             title: 'راجع تقريرك',
             body: 'افتح التقرير نصف الأسبوعي لمراجعة الملخصات والاتجاهات المهمة.',
-            placement: 'top' as const,
-          },
-          {
-            id: 'overload',
-            targetId: 'progress_overload_card',
-            title: 'طوّر الفترة التالية',
-            body: 'هنا يقترح RepSet أهداف التدرج القادمة بناءً على خطتك وأدائك الأخير.',
             placement: 'top' as const,
           },
           {
@@ -286,13 +272,6 @@ export function Progress({
             placement: 'top' as const,
           },
           {
-            id: 'overload',
-            targetId: 'progress_overload_card',
-            title: 'Fai avanzare il prossimo blocco',
-            body: 'Qui RepSet suggerisce i prossimi obiettivi di sovraccarico in base al tuo piano e agli allenamenti recenti.',
-            placement: 'top' as const,
-          },
-          {
             id: 'profile_tab',
             targetId: 'nav_profile',
             title: 'Vai al profilo',
@@ -349,13 +328,6 @@ export function Progress({
             targetId: 'progress_biweekly_report_button',
             title: 'Deinen Report prufen',
             body: 'Offne deinen Zwei-Wochen-Report fur eine klarere Zusammenfassung deiner wichtigsten Trends.',
-            placement: 'top' as const,
-          },
-          {
-            id: 'overload',
-            targetId: 'progress_overload_card',
-            title: 'Den nachsten Block steigern',
-            body: 'Hier schlagt RepSet deine nachsten Uberlastungsziele basierend auf Plan und aktuellem Training vor.',
             placement: 'top' as const,
           },
           {

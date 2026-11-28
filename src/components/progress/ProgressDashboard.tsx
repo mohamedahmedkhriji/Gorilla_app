@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Card } from '../ui/Card';
-import { CalendarDays, ChevronRight, CircleQuestionMark, PlayCircle, X } from 'lucide-react';
+import { CalendarDays, ChevronRight, CircleQuestionMark, X } from 'lucide-react';
 import { api } from '../../services/api';
 import { AppLanguage, getActiveLanguage, getStoredLanguage } from '../../services/language';
 import { offlineCacheKeys, readOfflineCacheValue } from '../../services/offlineCache';
@@ -25,7 +24,7 @@ interface ProgressDashboardProps {
   onViewReport: () => void;
   onViewTrainingVolume: () => void;
   onViewMuscleReport: () => void;
-  onStartWorkout: () => void;
+  onStartWorkout?: () => void;
 }
 
 const readStoredStyleGender = () => {
@@ -55,13 +54,6 @@ interface DashboardRecoveryMuscle {
   score: number;
 }
 
-interface OverloadRecommendation {
-  name: string;
-  current: string;
-  next: string;
-  direction?: string;
-}
-
 const toTitleCase = (value: unknown) =>
   String(value || '')
     .trim()
@@ -70,39 +62,6 @@ const toTitleCase = (value: unknown) =>
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
-
-const normalizeOverloadExerciseName = (value: unknown) =>
-  String(value || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-const PENDING_OVERLOAD_STORAGE_KEY = 'repset:pending-overload-targets';
-
-const storePendingOverloadTarget = (recommendation: OverloadRecommendation) => {
-  if (typeof window === 'undefined') return;
-  const normalizedName = normalizeOverloadExerciseName(recommendation.name);
-  if (!normalizedName) return;
-
-  let existing: Record<string, unknown> = {};
-  try {
-    existing = JSON.parse(localStorage.getItem(PENDING_OVERLOAD_STORAGE_KEY) || '{}') || {};
-  } catch {
-    existing = {};
-  }
-
-  localStorage.setItem(PENDING_OVERLOAD_STORAGE_KEY, JSON.stringify({
-    ...existing,
-    [normalizedName]: {
-      ...recommendation,
-      normalizedName,
-      savedAt: new Date().toISOString(),
-    },
-  }));
-  window.dispatchEvent(new CustomEvent('repset:pending-overload-updated', { detail: { recommendation } }));
-};
 
 const parseTargetMuscles = (raw: unknown): string[] => {
   if (Array.isArray(raw)) {
@@ -951,7 +910,7 @@ function DashboardMuscleRadarCard({
   );
 }
 
-export function ProgressDashboard({ onViewReport, onViewTrainingVolume, onStartWorkout }: ProgressDashboardProps) {
+export function ProgressDashboard({ onViewReport, onViewTrainingVolume }: ProgressDashboardProps) {
   const [range, setRange] = useState<VolumeRange>('4w');
   const [bodyMapMode, setBodyMapMode] = useState<BodyMapMode>('30d');
   const [selectedBodyMapMuscle, setSelectedBodyMapMuscle] = useState<BodyMapMuscle | null>(null);
@@ -984,10 +943,6 @@ export function ProgressDashboard({ onViewReport, onViewTrainingVolume, onStartW
     percentChange: null,
     pointCount: 0,
   });
-  const [overloadRecommendation, setOverloadRecommendation] = useState<string | null>(null);
-  const [overloadRecommendations, setOverloadRecommendations] = useState<OverloadRecommendation[]>([]);
-  const [showOverloadModal, setShowOverloadModal] = useState(false);
-  const [appliedOverloadName, setAppliedOverloadName] = useState<string | null>(null);
   const [showPageInfo, setShowPageInfo] = useState(false);
   const [language, setLanguage] = useState<AppLanguage>('en');
   const [styleGender, setStyleGender] = useState(() => readStoredStyleGender());
@@ -1245,26 +1200,6 @@ export function ProgressDashboard({ onViewReport, onViewTrainingVolume, onStartW
       console.error('Failed to fetch strength summary for progress overview:', error);
       setStrengthSummary({ currentAvgE1RM: null, baselineAvgE1RM: null, percentChange: null, pointCount: 0 });
     }
-
-    try {
-      const overload = await api.getOverloadPlan(userId);
-      const list = Array.isArray(overload?.recommendations) ? overload.recommendations : [];
-      const normalizedList = list
-        .map((item: any) => ({
-          name: String(item?.name || '').trim(),
-          current: String(item?.current || '').trim(),
-          next: String(item?.next || '').trim(),
-          direction: String(item?.direction || '').trim() || undefined,
-        }))
-        .filter((item: OverloadRecommendation) => item.name && item.next);
-      const first = normalizedList[0];
-      setOverloadRecommendations(normalizedList);
-      setOverloadRecommendation(first ? `${first.name}: ${first.current} -> ${first.next}` : null);
-    } catch (error) {
-      console.error('Failed to fetch compact overload recommendation:', error);
-      setOverloadRecommendations([]);
-      setOverloadRecommendation(null);
-    }
   }, [range]);
 
   useEffect(() => {
@@ -1371,17 +1306,10 @@ export function ProgressDashboard({ onViewReport, onViewTrainingVolume, onStartW
   const girlsSurfaceClassName =
     'border-[#E2B4BD]/50 !bg-[linear-gradient(135deg,rgba(255,255,255,0.84),rgba(255,245,245,0.70)_48%,rgba(207,236,243,0.34))] shadow-[0_18px_42px_rgba(226,180,189,0.18)] ring-1 ring-white/45';
   const accentTextClassName = isGirlsTheme ? 'text-[#A87884]' : 'text-accent';
-  const accentButtonClassName = isGirlsTheme ? 'bg-[linear-gradient(135deg,#F9B2D7,#E2B4BD)] text-[#4A4A4A] shadow-[0_14px_30px_rgba(249,178,215,0.30)]' : 'bg-accent text-black';
   const progressTrackClassName = isGirlsTheme ? 'bg-[#E2B4BD]/28' : 'bg-white/10';
   const progressFillClassName = isGirlsTheme ? 'bg-[linear-gradient(90deg,#F9B2D7,#CFECF3)]' : 'bg-accent';
   const handleBodyMapMuscleSelect = (muscle: BodyMapMuscle) => {
     setSelectedBodyMapMuscle(muscle);
-  };
-  const handleApplyOverload = (recommendation: OverloadRecommendation) => {
-    storePendingOverloadTarget(recommendation);
-    setAppliedOverloadName(recommendation.name);
-    setShowOverloadModal(false);
-    onStartWorkout();
   };
 
   return (
@@ -1519,32 +1447,6 @@ export function ProgressDashboard({ onViewReport, onViewTrainingVolume, onStartW
         isGirlsTheme={isGirlsTheme}
       />
 
-      <Card coachmarkTargetId="progress_overload_card" className={isGirlsTheme ? 'p-4 !border-[#F9B2D7]/45 !bg-[linear-gradient(135deg,rgba(249,178,215,0.25),rgba(255,255,255,0.78)_46%,rgba(207,236,243,0.30))] !shadow-[0_18px_42px_rgba(249,178,215,0.18)] ring-1 ring-white/45' : 'p-4'}>
-        <p className={`text-[11px] font-bold uppercase tracking-[0.16em] ${accentTextClassName}`}>{copy.nextStep}</p>
-        {overloadRecommendation ? (
-          <>
-            <h3 className={`mt-2 text-lg font-semibold ${primaryTextClassName}`}>{copy.nextOverloadReady}</h3>
-            <p className={`mt-1 text-sm ${secondaryTextClassName}`}>{overloadRecommendation}</p>
-          </>
-        ) : (
-          <>
-            <h3 className={`mt-2 text-lg font-semibold ${primaryTextClassName}`}>{copy.keepLoggingSets}</h3>
-            <p className={`mt-1 text-sm ${secondaryTextClassName}`}>{copy.overloadLocked}</p>
-          </>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            setAppliedOverloadName(null);
-            setShowOverloadModal(true);
-          }}
-          className={`mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${accentButtonClassName} ${isGirlsTheme ? 'focus-visible:outline-[#F9B2D7]' : 'focus-visible:outline-accent'}`}
-        >
-          <PlayCircle size={18} aria-hidden="true" />
-          {copy.getIt}
-        </button>
-      </Card>
-
       <button
         type="button"
         data-coachmark-target="progress_biweekly_report_button"
@@ -1557,73 +1459,6 @@ export function ProgressDashboard({ onViewReport, onViewTrainingVolume, onStartW
         </span>
         <ChevronRight size={18} className={secondaryTextClassName} aria-hidden="true" />
       </button>
-
-      {appliedOverloadName && (
-        <div className={`rounded-2xl border px-4 py-3 text-sm ${isGirlsTheme ? 'border-[#E2B4BD]/45 bg-white/75 text-[#795E67] shadow-[0_12px_28px_rgba(226,180,189,0.12)]' : 'border-accent/25 bg-accent/10 text-text-primary'}`}>
-          {copy.overloadApplied}
-        </div>
-      )}
-
-      {showOverloadModal && typeof document !== 'undefined' && createPortal(
-        <div
-          className={`fixed inset-0 z-[170] flex items-end justify-center overflow-y-auto px-4 pb-4 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] sm:items-center sm:py-8 ${isGirlsTheme ? 'bg-[#4A4A4A]/35 backdrop-blur-sm' : 'bg-black/65'}`}
-          onClick={() => setShowOverloadModal(false)}
-          role="presentation"
-        >
-          <div
-            className={`w-full max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[1.75rem] border p-5 shadow-2xl ${isGirlsTheme ? 'border-[#E2B4BD]/55 bg-[#FFF5F5] text-[#4A4A4A]' : 'border-white/10 bg-card text-text-primary'}`}
-            onClick={(event) => event.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-label={copy.overloadModalTitle}
-          >
-            <div className="mb-5 flex items-start justify-between gap-4">
-              <div>
-                <h3 className={`text-lg font-bold ${primaryTextClassName}`}>{copy.overloadModalTitle}</h3>
-                <p className={`mt-1 text-sm leading-6 ${secondaryTextClassName}`}>{copy.overloadModalSubtitle}</p>
-              </div>
-              <button
-                type="button"
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors ${isGirlsTheme ? 'border-[#E2B4BD]/45 bg-white/70 text-[#795E67] hover:text-[#4A4A4A]' : 'border-white/10 text-text-secondary hover:border-accent/30 hover:text-text-primary'}`}
-                onClick={() => setShowOverloadModal(false)}
-                aria-label={copy.close}
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            {overloadRecommendations.length > 0 ? (
-              <div className="space-y-3">
-                {overloadRecommendations.map((recommendation) => (
-                  <div
-                    key={`${recommendation.name}-${recommendation.current}-${recommendation.next}`}
-                    className={`flex items-center gap-3 rounded-2xl border p-3 ${isGirlsTheme ? 'border-[#E2B4BD]/45 bg-white/70 shadow-[0_10px_24px_rgba(226,180,189,0.12)]' : 'border-white/10 bg-white/[0.04]'}`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className={`truncate text-sm font-bold ${primaryTextClassName}`}>{recommendation.name}</div>
-                      <div className={`mt-1 text-xs ${secondaryTextClassName}`}>
-                        {recommendation.current} <span aria-hidden="true">-&gt;</span> {recommendation.next}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className={`min-h-10 shrink-0 rounded-xl px-4 text-xs font-bold transition-colors ${isGirlsTheme ? 'bg-[linear-gradient(135deg,#F9B2D7,#E2B4BD)] text-[#4A4A4A] shadow-[0_10px_22px_rgba(249,178,215,0.24)] hover:brightness-[1.02]' : 'bg-accent text-black hover:bg-accent/90'}`}
-                      onClick={() => handleApplyOverload(recommendation)}
-                    >
-                      {copy.getIt}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className={`rounded-2xl border px-4 py-5 text-sm ${isGirlsTheme ? 'border-[#E2B4BD]/45 bg-white/70 text-[#795E67]' : 'border-white/10 bg-white/[0.04] text-text-secondary'}`}>
-                {copy.overloadLocked}
-              </div>
-            )}
-          </div>
-        </div>,
-        document.body,
-      )}
 
       {showPageInfo && typeof document !== 'undefined' && createPortal(
         <div

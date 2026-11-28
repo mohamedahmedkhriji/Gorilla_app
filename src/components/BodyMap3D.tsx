@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { RotateCw } from 'lucide-react';
 import { BODY_MAP_MUSCLE_NAME, type BodyMapLevels, type BodyMapMuscle } from '../lib/muscle-map';
 import { type BodyMapBody } from '../lib/body-map-body';
 import {
@@ -22,8 +21,6 @@ type BodyMap3DProps = {
   onMuscle?: (muscle: BodyMapMuscle) => void;
   selected?: BodyMapMuscle | null;
   view?: 'front' | 'back' | 'both';
-  onToggleBody?: (nextBody: BodyMapBody) => void;
-  allowBodySwitch?: boolean;
   onWebGLUnsupported?: () => void;
 };
 
@@ -190,8 +187,6 @@ export default function BodyMap3D({
   onMuscle,
   selected = null,
   view = 'both',
-  onToggleBody,
-  allowBodySwitch = false,
   onWebGLUnsupported,
 }: BodyMap3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -207,7 +202,6 @@ export default function BodyMap3D({
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(false);
   const [activeFace, setActiveFace] = useState<'front' | 'back'>(view === 'back' ? 'back' : 'front');
   const [hoveredMuscle, setHoveredMuscle] = useState<BodyMapMuscle | null>(null);
   const [skinTone, setSkinTone] = useState<SkinToneId>(() => getStoredSkinTone());
@@ -268,12 +262,6 @@ export default function BodyMap3D({
   }, [skinTone, applySkinToneToMaterials]);
 
   useEffect(() => {
-    if (controlsRef.current) {
-      controlsRef.current.autoRotate = autoRotate;
-    }
-  }, [autoRotate]);
-
-  useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return undefined;
 
@@ -312,24 +300,24 @@ export default function BodyMap3D({
 
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 30);
     const initialAzimuth = view === 'back' ? Math.PI : 0;
-    const cameraDistance = 3.6;
+    const cameraDistance = 3.25;
     camera.position.set(
       Math.sin(initialAzimuth) * cameraDistance,
-      0.12,
+      0.1,
       Math.cos(initialAzimuth) * cameraDistance,
     );
 
     const controls = new OrbitControls(camera, renderer.domElement);
+    // Allow horizontal 360° spin around the standing body while locking up/down tilt
+    renderer.domElement.style.touchAction = 'pan-y';
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
     controls.enableZoom = false;
     controls.rotateSpeed = 0.85;
-    controls.autoRotate = autoRotate;
-    controls.autoRotateSpeed = 2.0;
-    controls.minPolarAngle = Math.PI * 0.24;
-    controls.maxPolarAngle = Math.PI * 0.72;
-    controls.target.set(0, 0.02, 0);
+    controls.minPolarAngle = Math.PI * 0.49;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.target.set(0, 0.0, 0);
     controls.update();
     controlsRef.current = controls;
 
@@ -665,7 +653,6 @@ export default function BodyMap3D({
   }, [body, view]);
 
   const snapToFace = (face: 'front' | 'back') => {
-    setAutoRotate(false);
     targetAzimuthRef.current = face === 'back' ? Math.PI : 0;
   };
 
@@ -707,25 +694,6 @@ export default function BodyMap3D({
               />
             ))}
           </div>
-
-          {allowBodySwitch && onToggleBody ? (
-            <div className="bodymap-3d-switch" role="group" aria-label="3D body model">
-              <button
-                type="button"
-                className={body === 'male' ? 'is-active' : ''}
-                onClick={() => onToggleBody('male')}
-              >
-                Man
-              </button>
-              <button
-                type="button"
-                className={body === 'female' ? 'is-active' : ''}
-                onClick={() => onToggleBody('female')}
-              >
-                Woman
-              </button>
-            </div>
-          ) : null}
         </div>
       </div>
 
@@ -738,39 +706,24 @@ export default function BodyMap3D({
         </div>
       ) : null}
 
-      <div className="bodymap-3d-controls">
-        {!isTargetOnly ? (
-          <>
-            <button
-              type="button"
-              className={activeFace === 'front' && !autoRotate ? 'is-active' : ''}
-              onClick={() => snapToFace('front')}
-            >
-              Front
-            </button>
-            <button
-              type="button"
-              className={activeFace === 'back' && !autoRotate ? 'is-active' : ''}
-              onClick={() => snapToFace('back')}
-            >
-              Back
-            </button>
-          </>
-        ) : null}
-        <button
-          type="button"
-          className={autoRotate ? 'is-active' : ''}
-          onClick={() => {
-            targetAzimuthRef.current = null;
-            setAutoRotate((prev) => !prev);
-          }}
-          aria-pressed={autoRotate}
-          title="Toggle 360° auto-rotation"
-        >
-          <RotateCw size={12} />
-          <span>360°</span>
-        </button>
-      </div>
+      {!isTargetOnly ? (
+        <div className="bodymap-3d-controls">
+          <button
+            type="button"
+            className={activeFace === 'front' ? 'is-active' : ''}
+            onClick={() => snapToFace('front')}
+          >
+            Front
+          </button>
+          <button
+            type="button"
+            className={activeFace === 'back' ? 'is-active' : ''}
+            onClick={() => snapToFace('back')}
+          >
+            Back
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
