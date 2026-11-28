@@ -36,6 +36,7 @@
     "@mediapipe/tasks-vision": "^0.10.34",
     "@phosphor-icons/react": "^2.1.10",
     "@supabase/supabase-js": "^2.116.0",
+    "@types/three": "^0.187.0",
     "airtable": "^0.12.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
@@ -49,7 +50,8 @@
     "react-dom": "^18.3.1",
     "readable-stream": "3.6.2",
     "socket.io": "^4.8.3",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.3",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@capacitor/cli": "8.3.0",

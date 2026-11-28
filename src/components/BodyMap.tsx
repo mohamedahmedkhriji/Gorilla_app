@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   BODY_MAP_INERT,
   BODY_MAP_MUSCLE_NAME,
@@ -10,8 +10,12 @@ import {
   BODY_MAP_BODY_PREFERENCE_CHANGED_EVENT,
   resolveBodyMapBody,
   resolvePreferredBodyMapBody,
+  setStoredBodyMapBodyPreference,
+  type BodyMapBody,
 } from '../lib/body-map-body';
 import { getStoredAppUser, STORED_USER_CHANGED_EVENT } from '../shared/authStorage';
+
+const BodyMap3D = lazy(() => import('./BodyMap3D'));
 
 export type BodyPathView = {
   vb: string;
@@ -96,9 +100,10 @@ export default function BodyMap({
   selected = null,
   view = 'both',
 }: BodyMapProps) {
+  const [webGLFailed, setWebGLFailed] = useState(false);
   const paths = useBodyPaths();
   const [storedBody, setStoredBody] = useState(() => getStoredBodyMapBody());
-  const resolvedBody = body ? resolveBodyMapBody(body) : storedBody;
+  const resolvedBody: BodyMapBody = body ? resolveBodyMapBody(body) : storedBody;
   const geometry = paths && (paths[resolvedBody] || paths.male);
   const tappableClass = onMuscle ? ' tappable' : '';
 
@@ -120,6 +125,29 @@ export default function BodyMap({
       window.removeEventListener(BODY_MAP_BODY_PREFERENCE_CHANGED_EVENT, syncStoredBody);
     };
   }, [body]);
+
+  if (!webGLFailed) {
+    return (
+      <div className={`bodymap bodymap-3d-shell${tappableClass} ${className}`}>
+        <Suspense fallback={<div className="bm-ph" aria-hidden="true" />}>
+          <BodyMap3D
+            body={resolvedBody}
+            className={className}
+            levels={levels}
+            onMuscle={onMuscle}
+            selected={selected}
+            view={view}
+            allowBodySwitch={!body}
+            onToggleBody={(nextBody) => {
+              setStoredBodyMapBodyPreference(nextBody);
+              setStoredBody(nextBody);
+            }}
+            onWebGLUnsupported={() => setWebGLFailed(true)}
+          />
+        </Suspense>
+      </div>
+    );
+  }
 
   return (
     <div className={`bodymap${tappableClass} ${className}`}>
