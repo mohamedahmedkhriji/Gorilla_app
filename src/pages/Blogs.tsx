@@ -977,6 +977,21 @@ export function Blogs({ guidedTourActive = false, onGuidedTourComplete, onGuided
     }
   }, [activeCommentsPostId, commentsByPost, copy.commentRequired, copy.errorPostComment, getLatestCommentAvatarUrl, markAuthorEngaged, newCommentText, posts, replyToComment, userId]);
 
+  const deleteComment = useCallback(async (commentId: number) => {
+    if (!activeCommentsPostId || !userId) return;
+    try {
+      const response = await api.deleteBlogComment(activeCommentsPostId, commentId, userId);
+      const nextComments = (commentsByPost[activeCommentsPostId] || []).filter((c) => c.id !== commentId);
+      const commentsCount = toCount(response?.commentsCount ?? nextComments.length);
+      const latestCommentAvatarUrl = getLatestCommentAvatarUrl(nextComments);
+      setCommentsByPost((prev) => ({ ...prev, [activeCommentsPostId]: nextComments }));
+      setPosts((prev) => prev.map((post) => (post.id === activeCommentsPostId ? { ...post, comments: commentsCount, latestCommentAvatarUrl } : post)));
+      setCommentError('');
+    } catch (err) {
+      setCommentError(toUserFacingError(err, copy.errorDeletePost));
+    }
+  }, [activeCommentsPostId, commentsByPost, copy.errorDeletePost, getLatestCommentAvatarUrl, userId]);
+
   useEffect(() => {
     if (isCreateOpen || activeReelIndex != null || isCoachmarkOpen) return;
     const timer = window.setTimeout(() => {
@@ -1430,7 +1445,15 @@ export function Blogs({ guidedTourActive = false, onGuidedTourComplete, onGuided
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-sm"><span className={`font-semibold ${isGirlsTheme ? 'text-[#4A4A4A]' : 'text-text-primary'}`}>{getAuthorName(comment.authorName)}</span><span className={`text-[11px] ${isGirlsTheme ? 'text-[#A87884]' : 'text-text-tertiary'}`}>{getPostedAgo(comment.createdAt, copy, true)}</span></div>
                     <div className={`mt-1 text-sm leading-6 ${isGirlsTheme ? 'text-[#4A4A4A]' : 'text-text-primary'}`}>{comment.text}</div>
-                    <button type="button" className={`mt-2 text-[11px] transition-colors ${isGirlsTheme ? 'text-[#A87884] hover:text-[#4A4A4A]' : 'text-accent hover:text-text-primary'}`} onClick={() => { const name = getAuthorName(comment.authorName); const prefix = `@${name}`; setReplyToComment({ id: comment.id, name }); setNewCommentText((prev) => prev.trim().startsWith(prefix) ? prev : `${prefix} `); requestAnimationFrame(() => { commentInputRef.current?.focus(); }); }}>{copy.reply}</button>
+                    <div className="mt-2 flex items-center gap-3">
+                      <button type="button" className={`text-[11px] transition-colors ${isGirlsTheme ? 'text-[#A87884] hover:text-[#4A4A4A]' : 'text-accent hover:text-text-primary'}`} onClick={() => { const name = getAuthorName(comment.authorName); const prefix = `@${name}`; setReplyToComment({ id: comment.id, name }); setNewCommentText((prev) => prev.trim().startsWith(prefix) ? prev : `${prefix} `); requestAnimationFrame(() => { commentInputRef.current?.focus(); }); }}>{copy.reply}</button>
+                      {(comment.userId === userId || activeCommentsPost.userId === userId) ? (
+                        <button type="button" onClick={() => { void deleteComment(comment.id); }} className={`inline-flex items-center gap-1 text-[11px] transition-colors ${isGirlsTheme ? 'text-[#A87884] hover:text-rose-500' : 'text-text-tertiary hover:text-red-400'}`} aria-label={copy.deleteConfirmButton}>
+                          <Trash2 size={11} aria-hidden="true" />
+                          <span>{copy.deleteConfirmButton}</span>
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1440,7 +1463,7 @@ export function Blogs({ guidedTourActive = false, onGuidedTourComplete, onGuided
               <div className="flex items-center gap-2">
                 <img src={userProfileImage || DEFAULT_AVATAR} alt={copy.avatarAlt(copy.fallbackUser)} className={`h-9 w-9 rounded-full border object-cover ${isGirlsTheme ? 'border-[#E2B4BD]/45' : 'border-white/10'}`} />
                 <div className={`flex flex-1 items-center gap-2 rounded-full px-4 py-2.5 ${isGirlsTheme ? 'border border-[#E2B4BD]/45 bg-white/70 shadow-inner' : 'bg-white/10'}`}>
-                  <input ref={commentInputRef} value={newCommentText} onChange={(event) => setNewCommentText(event.target.value)} placeholder={copy.addCommentPlaceholder} className={`flex-1 bg-transparent text-sm focus:outline-none ${isGirlsTheme ? 'text-[#4A4A4A] placeholder:text-[#A87884]' : 'text-text-primary placeholder:text-text-secondary'}`} />
+                  <input ref={commentInputRef} value={newCommentText} onChange={(event) => setNewCommentText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void addComment(); } }} placeholder={copy.addCommentPlaceholder} className={`flex-1 bg-transparent text-sm focus:outline-none ${isGirlsTheme ? 'text-[#4A4A4A] placeholder:text-[#A87884]' : 'text-text-primary placeholder:text-text-secondary'}`} />
                   <button type="button" onClick={() => { void addComment(); }} className={`transition-colors ${isGirlsTheme ? 'text-[#A87884] hover:text-[#4A4A4A]' : 'text-text-primary hover:text-accent'}`} aria-label={copy.postComment}><Send size={16} /></button>
                 </div>
               </div>

@@ -643,6 +643,11 @@ export const api = {
     );
   },
 
+  getBlogPost: async (postId: number) => {
+    const res = await fetch(`${API_URL}/blogs/${postId}`);
+    return parseApiResponse(res, 'Failed to fetch blog post');
+  },
+
   createBlogPost: async (input: {
     userId: number;
     description: string;
@@ -784,6 +789,32 @@ export const api = {
       body: JSON.stringify(input),
     });
     return parseApiResponse(res, 'Failed to add comment');
+  },
+
+  deleteBlogComment: async (postId: number, commentId: number, userId: number) => {
+    const params = new URLSearchParams();
+    params.set('userId', String(userId));
+    const body = JSON.stringify({ userId });
+
+    try {
+      const res = await fetch(`${API_URL}/blogs/${postId}/comments/${commentId}?${params.toString()}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      return parseApiResponse(res, 'Failed to delete comment');
+    } catch (error) {
+      if (!shouldRetryBlogMutationViaPost(error)) {
+        throw error;
+      }
+
+      const fallbackRes = await fetch(`${API_URL}/blogs/${postId}/comments/${commentId}/delete?${params.toString()}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      return parseApiResponse(fallbackRes, 'Failed to delete comment');
+    }
   },
 
   saveUserAnalysisInsights: async (

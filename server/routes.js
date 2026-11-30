@@ -29,6 +29,8 @@ import {
   saveUserAnalysisInsightsForUser,
 } from './services/insightPersistence.js';
 import { createNutritionRoutes } from './routes/nutrition.routes.js';
+import { createCommunityRoutes } from './routes/community.routes.js';
+import { toIsoTimestamp, toPositiveInteger } from './services/communityService.js';
 import { buildActiveUserStateClause, buildVisibleUserClause } from './services/userStatusService.js';
 import {
   buildCustomProgramPayloadFromClaudePlan,
@@ -62,6 +64,12 @@ import {
 } from './services/repyGamesPoints.js';
 import { NOTIFICATION_TYPES } from './notifications/types.js';
 import { didRecoveryCrossThreshold } from './notifications/rules.js';
+import {
+  calculateDynamicRecovery,
+  clampRecoveryDecimal,
+  normalizeRecoverySleepHours,
+  upsertMuscleRecoveryStatus,
+} from './services/recoveryService.js';
 
 const router = express.Router();
 
@@ -1846,7 +1854,7 @@ const normalizeRecoveryBodyweight = (value) => {
 };
 
 const buildRecoveryFactorSnapshot = (raw = {}) => ({
-  sleepHours: Number(raw.sleep_hours ?? raw.sleepHours ?? 7) || 7,
+  sleepHours: normalizeRecoverySleepHours(raw.sleep_hours ?? raw.sleepHours, 7),
   nutritionQuality: normalizeRecoveryNutritionQuality(
     raw.nutrition_quality ?? raw.nutritionQuality,
     'optimal',
@@ -2527,16 +2535,6 @@ const combineMuscleRecoveryHours = ({
   return Number(Math.min(cap, combined).toFixed(2));
 };
 
-const calculateDynamicRecovery = (lastWorked, hoursNeeded) => {
-  if (!lastWorked || !hoursNeeded) {
-    return { hoursElapsed: 0, score: 100 };
-  }
-
-  const elapsedHours = Math.max(0, (Date.now() - new Date(lastWorked).getTime()) / (1000 * 60 * 60));
-  const score = Math.max(0, Math.min(100, (elapsedHours / Number(hoursNeeded || 1)) * 100));
-  return { hoursElapsed: Number(elapsedHours.toFixed(2)), score: Math.round(score) };
-};
-
 const computeOverallRecovery = (muscles) => {
   if (!muscles.length) return 100;
 
@@ -2925,10 +2923,19 @@ const recalculateRecoveryStatusHoursForFactors = async (userId, previousFactors,
   await Promise.all(
     statusRows.map((row) => {
       const currentHoursNeeded = Number(row.hours_needed || 0);
+      if (!row.last_worked || currentHoursNeeded <= 0) {
+        return pool.execute(
+          `UPDATE muscle_recovery_status
+           SET hours_needed = 0, recovery_percentage = 100, hours_elapsed = 0, overtraining_risk = 0
+           WHERE id = ?`,
+          [row.id],
+        );
+      }
+
       const baseHoursNeeded = previousMultiplier > 0
         ? currentHoursNeeded / previousMultiplier
         : currentHoursNeeded;
-      const nextHoursNeeded = Number(Math.max(12, baseHoursNeeded * nextMultiplier).toFixed(2));
+      const nextHoursNeeded = clampRecoveryDecimal(baseHoursNeeded * nextMultiplier, 12);
       const dynamic = calculateDynamicRecovery(row.last_worked, nextHoursNeeded);
       const overtrainingRisk = dynamic.score < 30 ? 1 : 0;
 
@@ -2989,8 +2996,8 @@ const ensureRecoveryInfrastructure = async () => {
       user_id ${userIdColumnSql} NOT NULL,
       muscle_group VARCHAR(80) NOT NULL,
       recovery_percentage DECIMAL(6,2) NOT NULL DEFAULT 100,
-      hours_needed DECIMAL(8,2) NOT NULL DEFAULT 0,
-      hours_elapsed DECIMAL(8,2) NOT NULL DEFAULT 0,
+      hours_needed DECIMAL(10,2) NOT NULL DEFAULT 0,
+      hours_elapsed DECIMAL(10,2) NOT NULL DEFAULT 0,
       last_worked DATETIME NULL,
       overtraining_risk TINYINT(1) NOT NULL DEFAULT 0,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2999,6 +3006,18 @@ const ensureRecoveryInfrastructure = async () => {
       KEY idx_muscle_recovery_status_user (user_id),
       CONSTRAINT fk_muscle_recovery_status_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB`,
+  );
+
+  await pool.execute(
+    `ALTER TABLE muscle_recovery_status
+     MODIFY COLUMN recovery_percentage DECIMAL(6,2) NOT NULL DEFAULT 100,
+     MODIFY COLUMN hours_needed DECIMAL(10,2) NOT NULL DEFAULT 0,
+     MODIFY COLUMN hours_elapsed DECIMAL(10,2) NOT NULL DEFAULT 0`,
+  );
+
+  await pool.execute(
+    `ALTER TABLE recovery_factors
+     MODIFY COLUMN sleep_hours DECIMAL(4,1) NOT NULL DEFAULT 7.0`,
   );
 
   await pool.execute(
@@ -16035,17 +16054,12 @@ const rebuildTodayRecoveryStatusFromSets = async (userId) => {
           pumpScore: Number(factors.pump_score ?? 0),
         });
 
-        await pool.execute(
-          `INSERT INTO muscle_recovery_status
-             (user_id, muscle_group, recovery_percentage, hours_needed, hours_elapsed, last_worked)
-           VALUES (?, ?, 0, ?, 0, ?)
-           ON DUPLICATE KEY UPDATE
-             recovery_percentage = 0,
-             hours_needed = VALUES(hours_needed),
-             hours_elapsed = 0,
-             last_worked = VALUES(last_worked)`,
-          [normalizedUserId, muscle, hoursNeeded, lastWorked],
-        );
+        await upsertMuscleRecoveryStatus(pool, {
+          userId: normalizedUserId,
+          muscleGroup: muscle,
+          hoursNeeded,
+          lastWorked,
+        });
 
         return { muscle, hoursNeeded };
       }),
@@ -16285,17 +16299,12 @@ const rebuildTodayRecoveryStatusFromSets = async (userId) => {
   const updates = [];
   byMuscle.forEach((value, muscle) => {
     updates.push(
-      pool.execute(
-        `INSERT INTO muscle_recovery_status
-           (user_id, muscle_group, recovery_percentage, hours_needed, hours_elapsed, last_worked)
-         VALUES (?, ?, 0, ?, 0, ?)
-         ON DUPLICATE KEY UPDATE
-           recovery_percentage = 0,
-           hours_needed = VALUES(hours_needed),
-           hours_elapsed = 0,
-           last_worked = VALUES(last_worked)`,
-        [normalizedUserId, muscle, value.hoursNeeded, value.lastWorked],
-      ),
+      upsertMuscleRecoveryStatus(pool, {
+        userId: normalizedUserId,
+        muscleGroup: muscle,
+        hoursNeeded: value.hoursNeeded,
+        lastWorked: value.lastWorked,
+      }),
     );
   });
 
@@ -16624,7 +16633,10 @@ router.post('/user/:userId/recovery', async (req, res) => {
     );
 
     const previousFactors = buildRecoveryFactorSnapshot(existingFactorRows[0] || {});
-    const normalizedSleepHours = Number(sleepHours || previousFactors.sleepHours || 7) || 7;
+    const normalizedSleepHours = normalizeRecoverySleepHours(
+      sleepHours,
+      previousFactors.sleepHours,
+    );
     const normalizedProteinIntake = normalizeRecoveryProteinIntake(
       proteinIntake ?? protein_intake ?? previousFactors.proteinIntake,
     );
@@ -16866,13 +16878,18 @@ router.post('/user/:userId/recovery/recalculate-today', async (req, res) => {
   }
 });
 
-router.post('/workouts/:workoutId/recovery', async (req, res) => {
+router.post('/workouts/:workoutId/recovery', requireAuth('user'), async (req, res) => {
   try {
     await ensureRecoveryInfrastructureOnce();
     const workoutId = toNumber(req.params.workoutId);
-    const userId = toNumber(req.body.userId);
+    const requestedUserId = toNumber(req.body?.userId);
+    const authUserId = toNumber(req.auth?.userId);
+    const userId = requestedUserId || authUserId;
     if (!workoutId || workoutId <= 0 || !userId || userId <= 0) {
       return res.status(400).json({ error: 'Invalid workoutId or userId' });
+    }
+    if (authUserId && userId !== authUserId) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
 
     const [workoutRows] = await pool.execute(
@@ -16938,17 +16955,12 @@ router.post('/workouts/:workoutId/recovery', async (req, res) => {
         pumpScore: Number(factors.pump_score ?? 0),
       });
 
-      await pool.execute(
-        `INSERT INTO muscle_recovery_status
-           (user_id, muscle_group, recovery_percentage, hours_needed, hours_elapsed, last_worked)
-         VALUES (?, ?, 0, ?, 0, ?)
-         ON DUPLICATE KEY UPDATE
-           recovery_percentage = 0,
-           hours_needed = VALUES(hours_needed),
-           hours_elapsed = 0,
-           last_worked = VALUES(last_worked)`,
-        [userId, muscle, recoveryHours, session.completed_at],
-      );
+      await upsertMuscleRecoveryStatus(pool, {
+        userId,
+        muscleGroup: muscle,
+        hoursNeeded: recoveryHours,
+        lastWorked: session.completed_at || session.created_at || new Date(),
+      });
 
       perMuscle.push({ muscle, recoveryHours });
     }
@@ -18584,17 +18596,12 @@ router.post('/workout-sets', authMutationRateLimit, requireAuth('user'), require
               exposureCount: existingHoursNeeded > 0 ? 2 : 1,
             });
 
-            await pool.execute(
-              `INSERT INTO muscle_recovery_status
-                 (user_id, muscle_group, recovery_percentage, hours_needed, hours_elapsed, last_worked)
-               VALUES (?, ?, 0, ?, 0, NOW())
-                ON DUPLICATE KEY UPDATE
-                  recovery_percentage = 0,
-                  hours_needed = VALUES(hours_needed),
-                  hours_elapsed = 0,
-                  last_worked = NOW()`,
-              [normalizedUserId, muscleEntry.muscle, combinedHoursNeeded],
-            );
+            await upsertMuscleRecoveryStatus(pool, {
+              userId: normalizedUserId,
+              muscleGroup: muscleEntry.muscle,
+              hoursNeeded: combinedHoursNeeded,
+              lastWorked: new Date(),
+            });
           }),
         );
       }
@@ -19267,1164 +19274,18 @@ router.get('/workout-summaries/:userId', requireAuth('user'), requireUserAccess(
   }
 });
 
-const BLOG_CATEGORIES = new Set(['Training', 'Nutrition', 'Recovery', 'Mindset']);
-const BLOG_MEDIA_TYPES = new Set(['image', 'video']);
-const BLOG_REACTIONS = new Set(['love', 'fire', 'power', 'wow']);
-
-const toPositiveInteger = (value) => {
-  const n = Number(value);
-  if (!Number.isInteger(n) || n <= 0) return null;
-  return n;
-};
-
-const clampBlogLimit = (value, fallback = 20, max = 50) => {
-  const parsed = toPositiveInteger(value);
-  if (parsed == null) return fallback;
-  return Math.min(max, parsed);
-};
-
-const isFemaleGender = (value) => {
-  const normalized = String(value || '').trim().toLowerCase();
-  return normalized === 'female' || normalized === 'woman' || normalized === 'femme';
-};
-
-const normalizeBlogReactionType = (value) => {
-  const normalized = String(value || '').trim().toLowerCase();
-  if (!BLOG_REACTIONS.has(normalized)) return null;
-  return normalized;
-};
-
-const toIsoTimestamp = (value) => {
-  if (!value) return null;
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toISOString();
-};
-
-const decodeHtmlAttributeValue = (value) =>
-  String(value || '')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, '\'')
-    .replace(/&apos;/gi, '\'')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>');
-
-const normalizeBlogMediaUrl = (value) => {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-
-  const srcMatch = raw.match(/<\s*(?:img|video)\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i);
-  const extracted = srcMatch ? (srcMatch[1] || srcMatch[2] || srcMatch[3] || '') : raw;
-
-  return decodeHtmlAttributeValue(extracted)
-    .trim()
-    .replace(/^['"]+|['"]+$/g, '');
-};
-
-const mapBlogPostRow = (row) => ({
-  id: Number(row.id),
-  userId: Number(row.user_id),
-  authorName: row.author_name || 'User',
-  authorGender: row.author_gender || '',
-  womenOnly: Number(row.women_only || 0) === 1,
-  avatarUrl: row.avatar_url || '',
-  latestCommentAvatarUrl: row.latest_comment_avatar_url || '',
-  category: row.category || 'Recovery',
-  description: row.description || '',
-  mediaType: row.media_type || 'image',
-  mediaUrl: normalizeBlogMediaUrl(row.media_url),
-  mediaAlt: row.media_alt || 'Post media',
-  createdAt: toIsoTimestamp(row.created_at),
-  metrics: {
-    views: Number(row.views_count || 0),
-    likes: Number(row.likes_count || 0),
-    reactions: {
-      love: Number(row.love_count || 0),
-      fire: Number(row.fire_count || 0),
-      power: Number(row.power_count || 0),
-      wow: Number(row.wow_count || 0),
-    },
-    reactionsTotal: Number(row.reactions_total || row.likes_count || 0),
-    comments: Number(row.comments_count || 0),
-  },
-  likedByMe: Number(row.liked_by_viewer || 0) === 1,
-  reactionByMe: normalizeBlogReactionType(row.reaction_by_viewer),
-});
-
-const mapBlogCommentRow = (row) => ({
-  id: Number(row.id),
-  postId: Number(row.post_id),
-  userId: Number(row.user_id),
-  authorName: row.author_name || 'User',
-  avatarUrl: row.avatar_url || '',
-  text: row.comment_text || '',
-  createdAt: toIsoTimestamp(row.created_at),
-});
-
-const getBlogReactionSummary = async (postId, userId = 0) => {
-  const [reactionRows] = await pool.execute(
-    `SELECT
-       SUM(reaction_type = 'love') AS love_count,
-       SUM(reaction_type = 'fire') AS fire_count,
-       SUM(reaction_type = 'power') AS power_count,
-       SUM(reaction_type = 'wow') AS wow_count,
-       COUNT(*) AS reaction_count
-     FROM blog_post_reactions
-     WHERE post_id = ?`,
-    [postId],
-  );
-
-  const [legacyLikeRows] = await pool.execute(
-    `SELECT COUNT(*) AS legacy_like_count
-     FROM blog_post_likes
-     WHERE post_id = ?`,
-    [postId],
-  );
-
-  const legacyLikeCount = Number(legacyLikeRows[0]?.legacy_like_count || 0);
-  const loveCount = Number(reactionRows[0]?.love_count || 0) + legacyLikeCount;
-  const fireCount = Number(reactionRows[0]?.fire_count || 0);
-  const powerCount = Number(reactionRows[0]?.power_count || 0);
-  const wowCount = Number(reactionRows[0]?.wow_count || 0);
-  const total = Number(reactionRows[0]?.reaction_count || 0) + legacyLikeCount;
-
-  let reactionByViewer = null;
-  if (userId) {
-    const [viewerReactionRows] = await pool.execute(
-      `SELECT reaction_type
-       FROM blog_post_reactions
-       WHERE post_id = ? AND user_id = ?
-       LIMIT 1`,
-      [postId, userId],
-    );
-    reactionByViewer = normalizeBlogReactionType(viewerReactionRows[0]?.reaction_type);
-
-    if (!reactionByViewer) {
-      const [viewerLikeRows] = await pool.execute(
-        `SELECT 1
-         FROM blog_post_likes
-         WHERE post_id = ? AND user_id = ?
-         LIMIT 1`,
-        [postId, userId],
-      );
-      if (viewerLikeRows.length) reactionByViewer = 'love';
-    }
-  }
-
-  return {
-    total,
-    loveCount,
-    fireCount,
-    powerCount,
-    wowCount,
-    reactionByViewer,
-  };
-};
-
-const fetchBlogPostById = async (postId, viewerUserId = 0) => {
-  const safeViewerUserId = toPositiveInteger(viewerUserId) || 0;
-  const profileImageColumn = await getProfileImageColumn();
-  const avatarSelect = profileImageColumn ? `COALESCE(u.${profileImageColumn}, '') AS avatar_url` : `'' AS avatar_url`;
-  const latestCommentAvatarSelect = profileImageColumn
-    ? `(SELECT COALESCE(cu.${profileImageColumn}, '')
-        FROM blog_post_comments c2
-        INNER JOIN users cu ON cu.id = c2.user_id
-        WHERE c2.post_id = bp.id
-          AND ${buildVisibleUserClause('cu')}
-        ORDER BY c2.created_at DESC, c2.id DESC
-        LIMIT 1) AS latest_comment_avatar_url`
-    : `'' AS latest_comment_avatar_url`;
-
-  const [rows] = await pool.execute(
-    `SELECT
-       bp.id,
-       bp.user_id,
-       bp.category,
-       bp.description,
-       bp.media_type,
-       bp.media_url,
-       bp.media_alt,
-       COALESCE(bp.women_only, 0) AS women_only,
-       bp.created_at,
-       u.name AS author_name,
-       COALESCE(u.gender, '') AS author_gender,
-       ${avatarSelect},
-       ${latestCommentAvatarSelect},
-       COALESCE(r.love_count, 0) + COALESCE(l.legacy_like_count, 0) AS love_count,
-       COALESCE(r.fire_count, 0) AS fire_count,
-       COALESCE(r.power_count, 0) AS power_count,
-       COALESCE(r.wow_count, 0) AS wow_count,
-       COALESCE(r.reaction_count, 0) + COALESCE(l.legacy_like_count, 0) AS reactions_total,
-       COALESCE(r.reaction_count, 0) + COALESCE(l.legacy_like_count, 0) AS likes_count,
-       COALESCE(v.view_count, 0) AS views_count,
-       COALESCE(c.comment_count, 0) AS comments_count,
-       COALESCE(ur.reaction_type, CASE WHEN ul.user_id IS NULL THEN NULL ELSE 'love' END) AS reaction_by_viewer,
-       CASE WHEN ur.user_id IS NULL AND ul.user_id IS NULL THEN 0 ELSE 1 END AS liked_by_viewer
-     FROM blog_posts bp
-     INNER JOIN users u ON u.id = bp.user_id
-     LEFT JOIN (
-       SELECT post_id, COUNT(*) AS legacy_like_count
-       FROM blog_post_likes
-       GROUP BY post_id
-     ) l ON l.post_id = bp.id
-     LEFT JOIN (
-       SELECT
-         post_id,
-         SUM(reaction_type = 'love') AS love_count,
-         SUM(reaction_type = 'fire') AS fire_count,
-         SUM(reaction_type = 'power') AS power_count,
-         SUM(reaction_type = 'wow') AS wow_count,
-         COUNT(*) AS reaction_count
-       FROM blog_post_reactions
-       GROUP BY post_id
-     ) r ON r.post_id = bp.id
-     LEFT JOIN (
-       SELECT post_id, COUNT(*) AS view_count
-       FROM blog_post_views
-       GROUP BY post_id
-     ) v ON v.post_id = bp.id
-      LEFT JOIN (
-        SELECT c.post_id, COUNT(*) AS comment_count
-        FROM blog_post_comments c
-        INNER JOIN users cu ON cu.id = c.user_id
-        WHERE ${buildVisibleUserClause('cu')}
-        GROUP BY c.post_id
-      ) c ON c.post_id = bp.id
-     LEFT JOIN blog_post_reactions ur
-       ON ur.post_id = bp.id
-      AND ur.user_id = ?
-      LEFT JOIN blog_post_likes ul
-        ON ul.post_id = bp.id
-       AND ul.user_id = ?
-      WHERE bp.id = ?
-        AND ${buildVisibleUserClause('u')}
-      LIMIT 1`,
-    [safeViewerUserId, safeViewerUserId, postId],
-  );
-
-  if (!rows.length) return null;
-  return mapBlogPostRow(rows[0]);
-};
-
-router.get('/blogs', requireAuth('user', 'coach', 'gym_owner'), async (req, res) => {
-  try {
-    const authUser = req.authUser;
-    const viewerUserId = Number(authUser?.id || 0) || 0;
-    const authorId = toPositiveInteger(req.query.authorId);
-    const limit = clampBlogLimit(req.query.limit, 20, 60);
-    const cursorId = toPositiveInteger(req.query.cursorId);
-
-    const rawCursorCreatedAt = String(req.query.cursorCreatedAt || '').trim();
-    const cursorDate = rawCursorCreatedAt ? new Date(rawCursorCreatedAt) : null;
-    const hasValidCursorDate = cursorDate instanceof Date && !Number.isNaN(cursorDate.getTime());
-    const cursorCreatedAt = hasValidCursorDate ? cursorDate.toISOString().slice(0, 19).replace('T', ' ') : null;
-
-    const profileImageColumn = await getProfileImageColumn();
-    const avatarSelect = profileImageColumn ? `COALESCE(u.${profileImageColumn}, '') AS avatar_url` : `'' AS avatar_url`;
-    const latestCommentAvatarSelect = profileImageColumn
-      ? `(SELECT COALESCE(cu.${profileImageColumn}, '')
-          FROM blog_post_comments c2
-          INNER JOIN users cu ON cu.id = c2.user_id
-          WHERE c2.post_id = bp.id
-            AND ${buildVisibleUserClause('cu')}
-          ORDER BY c2.created_at DESC, c2.id DESC
-          LIMIT 1) AS latest_comment_avatar_url`
-      : `'' AS latest_comment_avatar_url`;
-    let viewerIsFemale = false;
-
-    if (viewerUserId > 0) {
-      const [viewerRows] = await pool.query(
-        `SELECT gender
-         FROM users
-         WHERE id = ?
-         LIMIT 1`,
-        [viewerUserId],
-      );
-      viewerIsFemale = isFemaleGender(viewerRows[0]?.gender);
-    }
-
-    const params = [viewerUserId, viewerUserId];
-    const whereParts = [];
-
-    whereParts.push(buildVisibleUserClause('u'));
-
-    if (!viewerIsFemale) {
-      whereParts.push('(COALESCE(bp.women_only, 0) = 0 OR bp.user_id = ?)');
-      params.push(viewerUserId);
-    }
-
-    if (authorId) {
-      whereParts.push('bp.user_id = ?');
-      params.push(authorId);
-    }
-
-    if (cursorCreatedAt && cursorId) {
-      whereParts.push('(bp.created_at < ? OR (bp.created_at = ? AND bp.id < ?))');
-      params.push(cursorCreatedAt, cursorCreatedAt, cursorId);
-    } else if (cursorCreatedAt) {
-      whereParts.push('bp.created_at < ?');
-      params.push(cursorCreatedAt);
-    }
-
-    const whereClause = whereParts.length ? `WHERE ${whereParts.join(' AND ')}` : '';
-
-    const [rows] = await pool.query(
-      `SELECT
-          bp.id,
-          bp.user_id,
-          bp.category,
-          bp.description,
-          bp.media_type,
-          bp.media_url,
-          bp.media_alt,
-          COALESCE(bp.women_only, 0) AS women_only,
-          bp.created_at,
-          u.name AS author_name,
-          COALESCE(u.gender, '') AS author_gender,
-          ${avatarSelect},
-          ${latestCommentAvatarSelect},
-          COALESCE(ur.reaction_type, CASE WHEN ul.user_id IS NULL THEN NULL ELSE 'love' END) AS reaction_by_viewer,
-          CASE WHEN ur.user_id IS NULL AND ul.user_id IS NULL THEN 0 ELSE 1 END AS liked_by_viewer
-       FROM blog_posts bp
-       INNER JOIN users u ON u.id = bp.user_id
-       LEFT JOIN blog_post_reactions ur
-         ON ur.post_id = bp.id
-        AND ur.user_id = ?
-       LEFT JOIN blog_post_likes ul
-         ON ul.post_id = bp.id
-        AND ul.user_id = ?
-       ${whereClause}
-       ORDER BY bp.created_at DESC, bp.id DESC
-       LIMIT ?`,
-      [...params, limit],
-    );
-
-    const postIds = rows.map((row) => Number(row.id || 0)).filter((id) => id > 0);
-    if (!postIds.length) {
-      return res.json({
-        posts: [],
-        nextCursor: null,
-        hasMore: false,
-      });
-    }
-
-    const postPlaceholders = postIds.map(() => '?').join(', ');
-
-    const [reactionRows, legacyLikeRows, viewRows, commentRows] = await Promise.all([
-      pool.query(
-        `SELECT
-           post_id,
-           SUM(reaction_type = 'love') AS love_count,
-           SUM(reaction_type = 'fire') AS fire_count,
-           SUM(reaction_type = 'power') AS power_count,
-           SUM(reaction_type = 'wow') AS wow_count,
-           COUNT(*) AS reaction_count
-         FROM blog_post_reactions
-         WHERE post_id IN (${postPlaceholders})
-         GROUP BY post_id`,
-        postIds,
-      ),
-      pool.query(
-        `SELECT post_id, COUNT(*) AS legacy_like_count
-         FROM blog_post_likes
-         WHERE post_id IN (${postPlaceholders})
-         GROUP BY post_id`,
-        postIds,
-      ),
-      pool.query(
-        `SELECT post_id, COUNT(*) AS view_count
-         FROM blog_post_views
-         WHERE post_id IN (${postPlaceholders})
-         GROUP BY post_id`,
-        postIds,
-      ),
-      pool.query(
-        `SELECT c.post_id, COUNT(*) AS comment_count
-         FROM blog_post_comments c
-         INNER JOIN users cu ON cu.id = c.user_id
-         WHERE c.post_id IN (${postPlaceholders})
-           AND ${buildVisibleUserClause('cu')}
-         GROUP BY c.post_id`,
-        postIds,
-      ),
-    ]);
-
-    const reactionMap = new Map(reactionRows[0].map((row) => [Number(row.post_id || 0), row]));
-    const legacyLikeMap = new Map(legacyLikeRows[0].map((row) => [Number(row.post_id || 0), Number(row.legacy_like_count || 0)]));
-    const viewMap = new Map(viewRows[0].map((row) => [Number(row.post_id || 0), Number(row.view_count || 0)]));
-    const commentMap = new Map(commentRows[0].map((row) => [Number(row.post_id || 0), Number(row.comment_count || 0)]));
-
-    const posts = rows.map((row) => {
-      const postId = Number(row.id || 0);
-      const reactionRow = reactionMap.get(postId);
-      const legacyLikes = legacyLikeMap.get(postId) || 0;
-      return mapBlogPostRow({
-        ...row,
-        love_count: Number(reactionRow?.love_count || 0) + legacyLikes,
-        fire_count: Number(reactionRow?.fire_count || 0),
-        power_count: Number(reactionRow?.power_count || 0),
-        wow_count: Number(reactionRow?.wow_count || 0),
-        reactions_total: Number(reactionRow?.reaction_count || 0) + legacyLikes,
-        likes_count: Number(reactionRow?.reaction_count || 0) + legacyLikes,
-        views_count: viewMap.get(postId) || 0,
-        comments_count: commentMap.get(postId) || 0,
-      });
-    });
-    const lastPost = posts[posts.length - 1] || null;
-    const nextCursor = lastPost
-      ? {
-          cursorCreatedAt: lastPost.createdAt,
-          cursorId: lastPost.id,
-        }
-      : null;
-
-    return res.json({
-      posts,
-      nextCursor,
-      hasMore: posts.length === limit,
-    });
-  } catch (error) {
-    return res.status(500).json({ error: error.message || 'Failed to fetch blogs feed' });
-  }
-});
-
-router.post('/blogs', authMutationRateLimit, requireAuth('user'), requireUserAccess((req) => req.body?.userId, { allowSelf: true }), async (req, res) => {
-  try {
-    const userId = toPositiveInteger(req.body?.userId);
-    if (!userId) {
-      return res.status(400).json({ error: 'userId must be a positive integer' });
-    }
-
-    const description = String(req.body?.description || '').trim();
-    if (!description) {
-      return res.status(400).json({ error: 'description is required' });
-    }
-    if (description.length > 5000) {
-      return res.status(400).json({ error: 'description is too long (max 5000 chars)' });
-    }
-
-    const categoryRaw = String(req.body?.category || 'Recovery').trim();
-    const category = BLOG_CATEGORIES.has(categoryRaw) ? categoryRaw : 'Recovery';
-
-    const mediaType = String(req.body?.mediaType || '').trim().toLowerCase();
-    if (!BLOG_MEDIA_TYPES.has(mediaType)) {
-      return res.status(400).json({ error: 'mediaType must be image or video' });
-    }
-
-    const mediaUrl = normalizeBlogMediaUrl(req.body?.mediaUrl);
-    if (!mediaUrl) {
-      return res.status(400).json({ error: 'mediaUrl is required' });
-    }
-    if (mediaUrl.length > 8000000) {
-      return res.status(400).json({ error: 'mediaUrl payload is too large' });
-    }
-
-    const mediaAltRaw = String(req.body?.mediaAlt || '').trim();
-    const mediaAlt = mediaAltRaw.slice(0, 255) || 'User uploaded media';
-    const womenOnly = Boolean(req.body?.womenOnly);
-
-    const [existingUsers] = await pool.execute(
-      `SELECT
-          id,
-          gender,
-          banned_until,
-          is_active,
-          ban_delete_at,
-          CASE WHEN ${buildActiveUserStateClause()} THEN 1 ELSE 0 END AS has_active_account
-       FROM users
-       WHERE id = ?
-       LIMIT 1`,
-      [userId],
-    );
-    if (!existingUsers.length) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-    if (Number(existingUsers[0]?.has_active_account || 0) === 0) {
-      return res.status(403).json({ error: 'Account is inactive' });
-    }
-    const bannedUntil = existingUsers[0]?.banned_until ? new Date(existingUsers[0].banned_until) : null;
-    if (bannedUntil && bannedUntil.getTime() > Date.now()) {
-      return res.status(403).json({
-        error: `You are banned from posting blogs and comments until ${bannedUntil.toISOString()}.`,
-        bannedUntil: bannedUntil.toISOString(),
-      });
-    }
-    if (womenOnly && !isFemaleGender(existingUsers[0]?.gender)) {
-      return res.status(403).json({ error: 'Only women can publish women-only posts' });
-    }
-
-    const [result] = await pool.execute(
-      `INSERT INTO blog_posts (
-         user_id,
-         category,
-         description,
-         media_type,
-         media_url,
-         media_alt,
-         women_only
-       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [userId, category, description, mediaType, mediaUrl, mediaAlt, womenOnly ? 1 : 0],
-    );
-
-    const postId = Number(result.insertId);
-    const post = await fetchBlogPostById(postId, userId);
-    let pointsSummary = null;
-    try {
-      pointsSummary = await recomputeUserPointsAndRank(userId);
-    } catch (pointsError) {
-      console.warn('Blog post points sync failed after create:', pointsError?.message || pointsError);
-    }
-    const totalPoints = pointsSummary ? Number(pointsSummary.totalPoints || 0) : null;
-    const blogPoints = pointsSummary ? Number(pointsSummary.blogPoints || 0) : null;
-    const blogPostCount = pointsSummary ? Number(pointsSummary.blogPostCount || 0) : null;
-
-    return res.status(201).json({
-      post,
-      pointsAwarded: BLOG_POST_UPLOAD_POINTS,
-      totalPoints,
-      blogPoints,
-      blogPostCount,
-    });
-  } catch (error) {
-    return res.status(500).json({ error: error.message || 'Failed to create blog post' });
-  }
-});
-
-const handleUpdateBlogPost = async (req, res) => {
-  let conn;
-  try {
-    const postId = toPositiveInteger(req.params?.postId);
-    const userId = toPositiveInteger(req.body?.userId || req.query?.userId);
-
-    if (!postId) {
-      return res.status(400).json({ error: 'postId must be a positive integer' });
-    }
-    if (!userId) {
-      return res.status(400).json({ error: 'userId must be a positive integer' });
-    }
-
-    const hasDescription = Object.prototype.hasOwnProperty.call(req.body || {}, 'description');
-    const hasCategory = Object.prototype.hasOwnProperty.call(req.body || {}, 'category');
-    const hasMediaAlt = Object.prototype.hasOwnProperty.call(req.body || {}, 'mediaAlt');
-
-    if (!hasDescription && !hasCategory && !hasMediaAlt) {
-      return res.status(400).json({ error: 'At least one editable field is required' });
-    }
-
-    let description = null;
-    if (hasDescription) {
-      description = String(req.body?.description || '').trim();
-      if (!description) {
-        return res.status(400).json({ error: 'description is required' });
-      }
-      if (description.length > 5000) {
-        return res.status(400).json({ error: 'description is too long (max 5000 chars)' });
-      }
-    }
-
-    let category = null;
-    if (hasCategory) {
-      const categoryRaw = String(req.body?.category || '').trim();
-      if (!BLOG_CATEGORIES.has(categoryRaw)) {
-        return res.status(400).json({ error: 'Invalid category value' });
-      }
-      category = categoryRaw;
-    }
-
-    let mediaAlt = null;
-    if (hasMediaAlt) {
-      const mediaAltRaw = String(req.body?.mediaAlt || '').trim();
-      mediaAlt = mediaAltRaw.slice(0, 255) || 'User uploaded media';
-    }
-
-    conn = await pool.getConnection();
-    await conn.beginTransaction();
-
-    const [postRows] = await conn.execute(
-      `SELECT id, user_id
-       FROM blog_posts
-       WHERE id = ?
-       LIMIT 1
-       FOR UPDATE`,
-      [postId],
-    );
-
-    if (!postRows.length) {
-      await conn.rollback();
-      return res.status(404).json({ error: 'Post not found' });
-    }
-
-    const ownerId = Number(postRows[0]?.user_id || 0);
-    if (ownerId !== userId) {
-      await conn.rollback();
-      return res.status(403).json({ error: 'You can only edit your own post' });
-    }
-
-    const updateParts = [];
-    const updateParams = [];
-
-    if (description !== null) {
-      updateParts.push('description = ?');
-      updateParams.push(description);
-    }
-    if (category !== null) {
-      updateParts.push('category = ?');
-      updateParams.push(category);
-    }
-    if (mediaAlt !== null) {
-      updateParts.push('media_alt = ?');
-      updateParams.push(mediaAlt);
-    }
-
-    if (!updateParts.length) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'No valid fields provided for update' });
-    }
-
-    await conn.execute(
-      `UPDATE blog_posts
-       SET ${updateParts.join(', ')}
-       WHERE id = ?`,
-      [...updateParams, postId],
-    );
-
-    await conn.commit();
-
-    const post = await fetchBlogPostById(postId, userId);
-    return res.json({ post });
-  } catch (error) {
-    if (conn) await conn.rollback();
-    return res.status(500).json({ error: error.message || 'Failed to update post' });
-  } finally {
-    if (conn) conn.release();
-  }
-};
-
-const handleDeleteBlogPost = async (req, res) => {
-  let conn;
-  try {
-    const postId = toPositiveInteger(req.params?.postId);
-    const userId = toPositiveInteger(req.body?.userId || req.query?.userId);
-
-    if (!postId) {
-      return res.status(400).json({ error: 'postId must be a positive integer' });
-    }
-    if (!userId) {
-      return res.status(400).json({ error: 'userId must be a positive integer' });
-    }
-
-    conn = await pool.getConnection();
-    await conn.beginTransaction();
-
-    const [postRows] = await conn.execute(
-      `SELECT id, user_id
-       FROM blog_posts
-       WHERE id = ?
-       LIMIT 1
-       FOR UPDATE`,
-      [postId],
-    );
-
-    if (!postRows.length) {
-      await conn.rollback();
-      return res.status(404).json({ error: 'Post not found' });
-    }
-
-    const ownerId = Number(postRows[0]?.user_id || 0);
-    if (ownerId !== userId) {
-      await conn.rollback();
-      return res.status(403).json({ error: 'You can only delete your own post' });
-    }
-
-    await conn.execute('DELETE FROM blog_post_comments WHERE post_id = ?', [postId]);
-    await conn.execute('DELETE FROM blog_post_reactions WHERE post_id = ?', [postId]);
-    await conn.execute('DELETE FROM blog_post_likes WHERE post_id = ?', [postId]);
-    await conn.execute('DELETE FROM blog_post_views WHERE post_id = ?', [postId]);
-    await conn.execute('DELETE FROM blog_posts WHERE id = ?', [postId]);
-
-    await conn.commit();
-
-    let pointsSummary = null;
-    try {
-      pointsSummary = await recomputeUserPointsAndRank(userId);
-    } catch (pointsError) {
-      console.warn('Blog post points sync failed after delete:', pointsError?.message || pointsError);
-    }
-    const totalPoints = pointsSummary ? Number(pointsSummary.totalPoints || 0) : null;
-    const blogPoints = pointsSummary ? Number(pointsSummary.blogPoints || 0) : null;
-    const blogPostCount = pointsSummary ? Number(pointsSummary.blogPostCount || 0) : null;
-
-    return res.json({
-      success: true,
-      postId,
-      totalPoints,
-      blogPoints,
-      blogPostCount,
-    });
-  } catch (error) {
-    if (conn) await conn.rollback();
-    return res.status(500).json({ error: error.message || 'Failed to delete post' });
-  } finally {
-    if (conn) conn.release();
-  }
-};
-
-router.put('/blogs/:postId', authMutationRateLimit, requireAuth('user'), requireUserAccess((req) => req.body?.userId || req.query?.userId, { allowSelf: true }), handleUpdateBlogPost);
-router.post('/blogs/:postId/update', authMutationRateLimit, requireAuth('user'), requireUserAccess((req) => req.body?.userId || req.query?.userId, { allowSelf: true }), handleUpdateBlogPost);
-
-router.delete('/blogs/:postId', authMutationRateLimit, requireAuth('user'), requireUserAccess((req) => req.body?.userId || req.query?.userId, { allowSelf: true }), handleDeleteBlogPost);
-router.post('/blogs/:postId/delete', authMutationRateLimit, requireAuth('user'), requireUserAccess((req) => req.body?.userId || req.query?.userId, { allowSelf: true }), handleDeleteBlogPost);
-
-router.post('/blogs/:postId/like/toggle', authMutationRateLimit, requireAuth('user'), requireUserAccess((req) => req.body?.userId, { allowSelf: true }), async (req, res) => {
-  try {
-    const postId = toPositiveInteger(req.params?.postId);
-    const userId = toPositiveInteger(req.body?.userId);
-    const mode = String(req.body?.mode || 'toggle').trim().toLowerCase();
-    const likeOnly = mode === 'like';
-
-    if (!postId) {
-      return res.status(400).json({ error: 'postId must be a positive integer' });
-    }
-    if (!userId) {
-      return res.status(400).json({ error: 'userId must be a positive integer' });
-    }
- 
-    const [postRows] = await pool.execute(
-      `SELECT id, user_id
-       FROM blog_posts
-       WHERE id = ?
-       LIMIT 1`,
-      [postId],
-    );
-    if (!postRows.length) {
-      return res.status(404).json({ error: 'Post not found' });
-    }
-
-    let liked = false;
-    let createdLike = false;
-
-    const [existingReactionRows] = await pool.execute(
-      `SELECT reaction_type
-       FROM blog_post_reactions
-       WHERE post_id = ? AND user_id = ?
-       LIMIT 1`,
-      [postId, userId],
-    );
-    const existingReaction = normalizeBlogReactionType(existingReactionRows[0]?.reaction_type);
-
-    const [existingLikeRows] = await pool.execute(
-      `SELECT 1
-       FROM blog_post_likes
-       WHERE post_id = ? AND user_id = ?
-       LIMIT 1`,
-      [postId, userId],
-    );
-    const hasLegacyLike = existingLikeRows.length > 0;
-
-    if (likeOnly) {
-      if (existingReaction || hasLegacyLike) {
-        liked = true;
-      } else {
-        await pool.execute(
-          `INSERT INTO blog_post_reactions (post_id, user_id, reaction_type)
-           VALUES (?, ?, 'love')
-           ON DUPLICATE KEY UPDATE reaction_type = VALUES(reaction_type), updated_at = NOW()`,
-          [postId, userId],
-        );
-        await pool.execute(
-          `DELETE FROM blog_post_likes
-           WHERE post_id = ? AND user_id = ?`,
-          [postId, userId],
-        );
-        liked = true;
-        createdLike = true;
-      }
-    } else if (existingReaction || hasLegacyLike) {
-      await pool.execute(
-        `DELETE FROM blog_post_reactions
-         WHERE post_id = ? AND user_id = ?`,
-        [postId, userId],
-      );
-      await pool.execute(
-        `DELETE FROM blog_post_likes
-         WHERE post_id = ? AND user_id = ?`,
-        [postId, userId],
-      );
-      liked = false;
-    } else {
-      await pool.execute(
-        `INSERT INTO blog_post_reactions (post_id, user_id, reaction_type)
-         VALUES (?, ?, 'love')
-         ON DUPLICATE KEY UPDATE reaction_type = VALUES(reaction_type), updated_at = NOW()`,
-        [postId, userId],
-      );
-      await pool.execute(
-        `DELETE FROM blog_post_likes
-         WHERE post_id = ? AND user_id = ?`,
-        [postId, userId],
-      );
-      liked = true;
-      createdLike = true;
-    }
-
-    const postOwnerId = Number(postRows[0]?.user_id || 0);
-    if (createdLike && postOwnerId && postOwnerId !== userId) {
-      try {
-        const [actorRows] = await pool.execute(
-          `SELECT name
-           FROM users
-           WHERE id = ?
-           LIMIT 1`,
-          [userId],
-        );
-        const actorName = String(actorRows[0]?.name || '').trim() || 'Someone';
-
-        await req.app.locals.notificationService.sendNotification({
-          userId: postOwnerId,
-          type: NOTIFICATION_TYPES.SOCIAL_ACTIVITY,
-          variables: { senderName: actorName, action: 'liked' },
-          route: `/posts/${postId}`,
-          entityType: 'blog_post',
-          entityId: postId,
-          data: { postId, actorUserId: userId, event: 'like' },
-          notificationKey: `SOCIAL_ACTIVITY:like:${postId}:${userId}`,
-        });
-      } catch (notifyError) {
-        console.warn('Blog like notification insert skipped:', notifyError?.message || notifyError);
-      }
-    }
-
-    const summary = await getBlogReactionSummary(postId, userId);
-
-    return res.json({
-      postId,
-      liked,
-      likesCount: summary.total,
-      reactionsTotal: summary.total,
-      reactionType: summary.reactionByViewer,
-      reactions: {
-        love: summary.loveCount,
-        fire: summary.fireCount,
-        power: summary.powerCount,
-        wow: summary.wowCount,
-      },
-    });
-  } catch (error) {
-    return res.status(500).json({ error: error.message || 'Failed to update post like' });
-  }
-});
-
-router.post('/blogs/:postId/reaction', authMutationRateLimit, requireAuth('user'), requireUserAccess((req) => req.body?.userId, { allowSelf: true }), async (req, res) => {
-  try {
-    const postId = toPositiveInteger(req.params?.postId);
-    const userId = toPositiveInteger(req.body?.userId);
-    const hasReactionType = Object.prototype.hasOwnProperty.call(req.body || {}, 'reactionType');
-    const rawReactionType = req.body?.reactionType;
-    const reactionType = normalizeBlogReactionType(rawReactionType);
-
-    if (!postId) {
-      return res.status(400).json({ error: 'postId must be a positive integer' });
-    }
-    if (!userId) {
-      return res.status(400).json({ error: 'userId must be a positive integer' });
-    }
-    if (hasReactionType && rawReactionType != null && String(rawReactionType).trim() && !reactionType) {
-      return res.status(400).json({ error: 'reactionType is invalid' });
-    }
-
-    const [postRows] = await pool.execute(
-      `SELECT id, user_id
-       FROM blog_posts
-       WHERE id = ?
-       LIMIT 1`,
-      [postId],
-    );
-    if (!postRows.length) {
-      return res.status(404).json({ error: 'Post not found' });
-    }
-
-    const [existingReactionRows] = await pool.execute(
-      `SELECT reaction_type
-       FROM blog_post_reactions
-       WHERE post_id = ? AND user_id = ?
-       LIMIT 1`,
-      [postId, userId],
-    );
-    const existingReaction = normalizeBlogReactionType(existingReactionRows[0]?.reaction_type);
-
-    let createdReaction = false;
-    let finalReaction = reactionType;
-
-    if (!reactionType || reactionType === existingReaction) {
-      await pool.execute(
-        `DELETE FROM blog_post_reactions
-         WHERE post_id = ? AND user_id = ?`,
-        [postId, userId],
-      );
-      await pool.execute(
-        `DELETE FROM blog_post_likes
-         WHERE post_id = ? AND user_id = ?`,
-        [postId, userId],
-      );
-      finalReaction = null;
-    } else {
-      const [result] = await pool.execute(
-        `INSERT INTO blog_post_reactions (post_id, user_id, reaction_type)
-         VALUES (?, ?, ?)
-         ON DUPLICATE KEY UPDATE reaction_type = VALUES(reaction_type), updated_at = NOW()`,
-        [postId, userId, reactionType],
-      );
-      await pool.execute(
-        `DELETE FROM blog_post_likes
-         WHERE post_id = ? AND user_id = ?`,
-        [postId, userId],
-      );
-      createdReaction = Number(result?.affectedRows || 0) > 0 && !existingReaction;
-      finalReaction = reactionType;
-    }
-
-    const postOwnerId = Number(postRows[0]?.user_id || 0);
-    if (createdReaction && postOwnerId && postOwnerId !== userId) {
-      try {
-        const [actorRows] = await pool.execute(
-          `SELECT name
-           FROM users
-           WHERE id = ?
-           LIMIT 1`,
-          [userId],
-        );
-        const actorName = String(actorRows[0]?.name || '').trim() || 'Someone';
-
-        await req.app.locals.notificationService.sendNotification({
-          userId: postOwnerId,
-          type: NOTIFICATION_TYPES.SOCIAL_ACTIVITY,
-          variables: { senderName: actorName, action: 'reacted to' },
-          route: `/posts/${postId}`,
-          entityType: 'blog_post',
-          entityId: postId,
-          data: { postId, actorUserId: userId, event: 'reaction', reaction: finalReaction || 'love' },
-          notificationKey: `SOCIAL_ACTIVITY:reaction:${postId}:${userId}:${finalReaction || 'love'}`,
-        });
-      } catch (notifyError) {
-        console.warn('Blog reaction notification insert skipped:', notifyError?.message || notifyError);
-      }
-    }
-
-    const summary = await getBlogReactionSummary(postId, userId);
-
-    return res.json({
-      postId,
-      reactionType: summary.reactionByViewer,
-      reactionsTotal: summary.total,
-      reactions: {
-        love: summary.loveCount,
-        fire: summary.fireCount,
-        power: summary.powerCount,
-        wow: summary.wowCount,
-      },
-    });
-  } catch (error) {
-    return res.status(500).json({ error: error.message || 'Failed to update post reaction' });
-  }
-});
-
-router.post('/blogs/:postId/view', authMutationRateLimit, requireAuth('user'), requireUserAccess((req) => req.body?.userId, { allowSelf: true }), async (req, res) => {
-  try {
-    const postId = toPositiveInteger(req.params?.postId);
-    const userId = toPositiveInteger(req.body?.userId);
-
-    if (!postId) {
-      return res.status(400).json({ error: 'postId must be a positive integer' });
-    }
-    if (!userId) {
-      return res.status(400).json({ error: 'userId must be a positive integer' });
-    }
-
-    const [postRows] = await pool.execute('SELECT id FROM blog_posts WHERE id = ? LIMIT 1', [postId]);
-    if (!postRows.length) {
-      return res.status(404).json({ error: 'Post not found' });
-    }
-
-    const [insertResult] = await pool.execute(
-      `INSERT IGNORE INTO blog_post_views (post_id, user_id, view_date)
-       VALUES (?, ?, CURDATE())`,
-      [postId, userId],
-    );
-
-    const [viewCountRows] = await pool.execute(
-      `SELECT COUNT(*) AS views_count
-       FROM blog_post_views
-       WHERE post_id = ?`,
-      [postId],
-    );
-
-    return res.json({
-      postId,
-      viewsCount: Number(viewCountRows[0]?.views_count || 0),
-      tracked: Number(insertResult.affectedRows || 0) > 0,
-    });
-  } catch (error) {
-    return res.status(500).json({ error: error.message || 'Failed to track post view' });
-  }
-});
-
-router.get('/blogs/:postId/comments', requireAuth('user', 'coach', 'gym_owner'), async (req, res) => {
-  try {
-    const postId = toPositiveInteger(req.params?.postId);
-    if (!postId) {
-      return res.status(400).json({ error: 'postId must be a positive integer' });
-    }
-
-    const limit = clampBlogLimit(req.query.limit, 120, 250);
-    const profileImageColumn = await getProfileImageColumn();
-    const avatarSelect = profileImageColumn ? `COALESCE(u.${profileImageColumn}, '') AS avatar_url` : `'' AS avatar_url`;
-
-    const [rows] = await pool.query(
-      `SELECT
-         c.id,
-         c.post_id,
-         c.user_id,
-         c.comment_text,
-         c.created_at,
-         u.name AS author_name,
-         ${avatarSelect}
-        FROM blog_post_comments c
-        INNER JOIN users u ON u.id = c.user_id
-        WHERE c.post_id = ?
-          AND ${buildVisibleUserClause('u')}
-        ORDER BY c.created_at ASC, c.id ASC
-        LIMIT ${limit}`,
-      [postId],
-    );
-
-    return res.json({
-      postId,
-      comments: rows.map(mapBlogCommentRow),
-    });
-  } catch (error) {
-    return res.status(500).json({ error: error.message || 'Failed to fetch comments' });
-  }
-});
-
-router.post('/blogs/:postId/comments', authMutationRateLimit, requireAuth('user'), requireUserAccess((req) => req.body?.userId, { allowSelf: true }), async (req, res) => {
-  try {
-    const postId = toPositiveInteger(req.params?.postId);
-    const userId = toPositiveInteger(req.body?.userId);
-    const text = String(req.body?.text || '').trim();
-
-    if (!postId) {
-      return res.status(400).json({ error: 'postId must be a positive integer' });
-    }
-    if (!userId) {
-      return res.status(400).json({ error: 'userId must be a positive integer' });
-    }
-    if (!text) {
-      return res.status(400).json({ error: 'Comment text is required' });
-    }
-    if (text.length > 1000) {
-      return res.status(400).json({ error: 'Comment is too long (max 1000 chars)' });
-    }
-
-    const [userRows] = await pool.execute(
-      `SELECT
-          banned_until,
-          is_active,
-          ban_delete_at,
-          CASE WHEN ${buildActiveUserStateClause()} THEN 1 ELSE 0 END AS has_active_account
-       FROM users
-       WHERE id = ?
-       LIMIT 1`,
-      [userId],
-    );
-    if (!userRows.length) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-    if (Number(userRows[0]?.has_active_account || 0) === 0) {
-      return res.status(403).json({ error: 'Account is inactive' });
-    }
-    const bannedUntil = userRows[0]?.banned_until ? new Date(userRows[0].banned_until) : null;
-    if (bannedUntil && bannedUntil.getTime() > Date.now()) {
-      return res.status(403).json({
-        error: `You are banned from posting blogs and comments until ${bannedUntil.toISOString()}.`,
-        bannedUntil: bannedUntil.toISOString(),
-      });
-    }
-
-    const [postRows] = await pool.execute(
-      `SELECT id, user_id
-       FROM blog_posts
-       WHERE id = ?
-       LIMIT 1`,
-      [postId],
-    );
-    if (!postRows.length) {
-      return res.status(404).json({ error: 'Post not found' });
-    }
-
-    const [insertResult] = await pool.execute(
-      `INSERT INTO blog_post_comments (post_id, user_id, comment_text)
-       VALUES (?, ?, ?)`,
-      [postId, userId, text],
-    );
-
-    const insertedCommentId = Number(insertResult.insertId);
-    const profileImageColumn = await getProfileImageColumn();
-    const avatarSelect = profileImageColumn ? `COALESCE(u.${profileImageColumn}, '') AS avatar_url` : `'' AS avatar_url`;
-
-    const [commentRows] = await pool.execute(
-      `SELECT
-         c.id,
-         c.post_id,
-         c.user_id,
-         c.comment_text,
-         c.created_at,
-         u.name AS author_name,
-         ${avatarSelect}
-       FROM blog_post_comments c
-       INNER JOIN users u ON u.id = c.user_id
-       WHERE c.id = ?
-       LIMIT 1`,
-      [insertedCommentId],
-    );
-
-    const [countRows] = await pool.execute(
-      `SELECT COUNT(*) AS comments_count
-       FROM blog_post_comments c
-       INNER JOIN users u ON u.id = c.user_id
-       WHERE c.post_id = ?
-          AND ${buildVisibleUserClause('u')}`,
-      [postId],
-    );
-
-    const postOwnerId = Number(postRows[0]?.user_id || 0);
-    if (postOwnerId && postOwnerId !== userId) {
-      try {
-        const actorName = String(commentRows[0]?.author_name || '').trim() || 'Someone';
-        await req.app.locals.notificationService.sendNotification({
-          userId: postOwnerId,
-          type: NOTIFICATION_TYPES.SOCIAL_ACTIVITY,
-          variables: { senderName: actorName, action: 'commented on' },
-          route: `/posts/${postId}?comment=${insertedCommentId}`,
-          entityType: 'blog_comment',
-          entityId: insertedCommentId,
-          data: { postId, commentId: insertedCommentId, actorUserId: userId, event: 'comment' },
-          notificationKey: `SOCIAL_ACTIVITY:comment:${insertedCommentId}`,
-        });
-      } catch (notifyError) {
-        console.warn('Blog comment notification insert skipped:', notifyError?.message || notifyError);
-      }
-    }
-
-    return res.status(201).json({
-      postId,
-      comment: commentRows.length ? mapBlogCommentRow(commentRows[0]) : null,
-      commentsCount: Number(countRows[0]?.comments_count || 0),
-    });
-  } catch (error) {
-    return res.status(500).json({ error: error.message || 'Failed to add comment' });
-  }
-});
+router.use(createCommunityRoutes({
+  pool,
+  authMutationRateLimit,
+  requireAuth,
+  requireUserAccess,
+  getProfileImageColumn,
+  buildVisibleUserClause,
+  buildActiveUserStateClause,
+  recomputeUserPointsAndRank,
+  NOTIFICATION_TYPES,
+  blogPostUploadPoints: BLOG_POST_UPLOAD_POINTS,
+}));
 
 router.post('/ai/chat-completions', authMutationRateLimit, requireAuth('user', 'coach', 'gym_owner'), aiRouteRateLimit, async (req, res) => {
   try {
