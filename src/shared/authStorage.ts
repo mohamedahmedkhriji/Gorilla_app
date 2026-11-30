@@ -9,6 +9,8 @@ const PRIMARY_USER_ID_STORAGE_KEY = 'appUserId';
 const LEGACY_USER_ID_STORAGE_KEYS = ['userId'] as const;
 const PRIMARY_USER_TOKEN_STORAGE_KEY = 'appAuthToken';
 const LEGACY_USER_TOKEN_STORAGE_KEYS = ['authToken'] as const;
+const APP_STYLE_GENDER_STORAGE_KEY = 'appStyleGender';
+const APP_STYLE_GENDER_CHANGED_EVENT = 'repset:app-style-gender-changed';
 export const STORED_USER_CHANGED_EVENT = 'repset:stored-user-changed';
 
 const MAX_STORED_STRING_LENGTH = 32 * 1024;
@@ -82,9 +84,21 @@ const dispatchStoredUserChanged = () => {
   window.dispatchEvent(new CustomEvent(STORED_USER_CHANGED_EVENT));
 };
 
+const dispatchAppStyleGenderChanged = (gender: 'male' | 'female' | '') => {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(APP_STYLE_GENDER_CHANGED_EVENT, { detail: { gender } }));
+};
+
 const toPositiveInteger = (value: unknown) => {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+};
+
+const normalizeStyleGender = (value: unknown): 'male' | 'female' | '' => {
+  const normalized = String(value || '').trim().toLowerCase();
+  if (['woman', 'female', 'f', 'girl', 'girls', 'femme'].includes(normalized)) return 'female';
+  if (['man', 'male', 'm', 'boy', 'boys', 'homme'].includes(normalized)) return 'male';
+  return '';
 };
 
 const isQuotaExceededError = (error: unknown) => {
@@ -127,6 +141,11 @@ const readStoredUserId = () => {
   }
 
   return null;
+};
+
+const readStoredStyleGender = () => {
+  if (!hasWindow()) return '';
+  return normalizeStyleGender(window.localStorage.getItem(APP_STYLE_GENDER_STORAGE_KEY));
 };
 
 const removeStorageKeys = (keys: readonly string[]) => {
@@ -201,6 +220,7 @@ const writeStoredUserPayload = (user: StoredUser) => {
 const syncStoredUser = (user: StoredUser, userId: number | null) => {
   if (!hasWindow()) return;
 
+  const previousUserId = readStoredUserId();
   const sanitizedUser = sanitizeStoredUser(user, userId);
 
   try {
@@ -216,10 +236,18 @@ const syncStoredUser = (user: StoredUser, userId: number | null) => {
   if (userId) {
     removeStorageKeys(LEGACY_USER_ID_STORAGE_KEYS);
     window.localStorage.setItem(PRIMARY_USER_ID_STORAGE_KEY, String(userId));
-    return;
+  } else {
+    removeStorageKeys([PRIMARY_USER_ID_STORAGE_KEY, ...LEGACY_USER_ID_STORAGE_KEYS]);
   }
 
-  removeStorageKeys([PRIMARY_USER_ID_STORAGE_KEY, ...LEGACY_USER_ID_STORAGE_KEYS]);
+  const nextStyleGender = normalizeStyleGender(sanitizedUser.gender);
+  const currentStyleGender = readStoredStyleGender();
+  const isDifferentUser = Boolean(previousUserId && userId && previousUserId !== userId);
+  const isOnboardingUser = sanitizedUser.onboarding_completed === false || sanitizedUser.first_login === true;
+  if (nextStyleGender && (isDifferentUser || isOnboardingUser || !currentStyleGender)) {
+    window.localStorage.setItem(APP_STYLE_GENDER_STORAGE_KEY, nextStyleGender);
+    dispatchAppStyleGenderChanged(nextStyleGender);
+  }
 };
 
 const readStoredUserToken = () => {
@@ -316,6 +344,8 @@ export const clearStoredUserSession = () => {
     ...LEGACY_USER_ID_STORAGE_KEYS,
     PRIMARY_USER_TOKEN_STORAGE_KEY,
     ...LEGACY_USER_TOKEN_STORAGE_KEYS,
+    APP_STYLE_GENDER_STORAGE_KEY,
   ]);
+  dispatchAppStyleGenderChanged('');
   dispatchStoredUserChanged();
 };

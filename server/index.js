@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import routes from './routes.js';
 import exerciseRoutes from './routes/exercise.routes.js';
+import mediaRoutes from './routes/media.routes.js';
 import dotenv from 'dotenv';
 import http from 'http';
 import { Server as SocketIOServer } from 'socket.io';
@@ -74,6 +75,7 @@ app.use(express.urlencoded({ limit: '10mb', extended: true }));
 app.use('/assets', express.static('assets'));
 
 // Routes
+app.use('/api', mediaRoutes);
 app.use('/api', exerciseRoutes);
 app.use('/api', routes);
 

@@ -1,5 +1,7 @@
 import React from 'react';
-import logoImage from '../../../assets/logo app .png';
+import { getAppAssetUrl } from '../../services/workoutMedia';
+
+const logoImage = getAppAssetUrl('logo app .png');
 
 interface BrandLogoProps {
   className?: string;

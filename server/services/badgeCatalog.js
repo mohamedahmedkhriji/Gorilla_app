@@ -52,8 +52,8 @@ const getBadgeAssetUrls = (slug) => {
   const assetName = BADGE_ASSET_BY_SLUG[slug];
   if (!assetName) return { iconUrl: null, lockedIconUrl: null };
   return {
-    iconUrl: `/assets/badges/${assetName}.webp`,
-    lockedIconUrl: `/assets/badges/${assetName}_off.webp`,
+    iconUrl: `/api/media/badges/${assetName}.webp`,
+    lockedIconUrl: `/api/media/badges/${assetName}_off.webp`,
   };
 };
 

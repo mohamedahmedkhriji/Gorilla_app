@@ -13,7 +13,6 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { getBodyPartImage } from '../services/bodyPartTheme';
 import {
   FRIEND_CHALLENGE_BADGE_KEYS,
   getFriendChallengeByKey,
@@ -33,6 +32,7 @@ import {
 import {
   formatWorkoutDayShortLabel,
 } from '../services/workoutDayLabel';
+import { MuscleSvgBadge } from '../components/workout/MuscleSvgBadge';
 import { useScrollToTopOnChange } from '../shared/scroll';
 import { useScreenshotProtection } from '../shared/useScreenshotProtection';
 import type { FriendMember } from './FriendsList';
@@ -1442,11 +1442,12 @@ export function FriendProfile({ onBack, onChallenge, friend }: FriendProfileProp
                 key={`${muscle.name}-card`}
                 className="overflow-hidden rounded-[1.35rem] border border-white/10 bg-card/80"
               >
-                <img
-                  src={getBodyPartImage(muscle.name)}
-                  alt={localizeMuscleName(muscle.name, language)}
-                  className="h-20 w-full object-cover object-center sm:h-24"
-                  loading="lazy"
+                <MuscleSvgBadge
+                  muscle={{ label: localizeMuscleName(muscle.name, language), sourceName: muscle.name }}
+                  className="h-20 w-full sm:h-24"
+                  figureClassName="h-full"
+                  showLabel={false}
+                  variant="bare"
                 />
                 <div className="p-2.5">
                   <div className="text-[13px] font-semibold text-white sm:text-sm">
@@ -1504,11 +1505,12 @@ export function FriendProfile({ onBack, onChallenge, friend }: FriendProfileProp
                           key={`${workout.id}-focus-${muscle}`}
                           className="overflow-hidden rounded-2xl border border-white/8 bg-white/[0.03]"
                         >
-                          <img
-                            src={getBodyPartImage(muscle)}
-                            alt={localizeMuscleName(muscle, language)}
-                            className="h-20 w-full object-cover object-center"
-                            loading="lazy"
+                          <MuscleSvgBadge
+                            muscle={{ label: localizeMuscleName(muscle, language), sourceName: muscle }}
+                            className="h-20 w-full"
+                            figureClassName="h-full"
+                            showLabel={false}
+                            variant="bare"
                           />
                           <div className="px-3 py-2.5 text-center">
                             <div className="text-sm font-semibold text-white">

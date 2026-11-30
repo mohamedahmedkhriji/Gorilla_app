@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { createPortal } from 'react-dom';
+import { getStoredAppUser, STORED_USER_CHANGED_EVENT } from '../../shared/authStorage';
 
 export type CoachmarkPlacement = 'top' | 'bottom' | 'auto';
 export type CoachmarkShape = 'rounded' | 'pill' | 'circle';
@@ -70,7 +71,11 @@ const queryTarget = (targetId: string) => document.querySelector<HTMLElement>(ge
 
 const readStoredStyleGender = () => {
   try {
-    return String(localStorage.getItem('appStyleGender') || '').trim().toLowerCase();
+    const explicitStyle = String(localStorage.getItem('appStyleGender') || '').trim().toLowerCase();
+    if (explicitStyle) return explicitStyle;
+
+    const user = getStoredAppUser();
+    return String(user?.gender || '').trim().toLowerCase();
   } catch {
     return '';
   }
@@ -222,9 +227,11 @@ export function CoachmarkOverlay({
     };
 
     window.addEventListener('repset:app-style-gender-changed', handleThemeChanged);
+    window.addEventListener(STORED_USER_CHANGED_EVENT, handleThemeChanged);
     window.addEventListener('storage', handleThemeChanged);
     return () => {
       window.removeEventListener('repset:app-style-gender-changed', handleThemeChanged);
+      window.removeEventListener(STORED_USER_CHANGED_EVENT, handleThemeChanged);
       window.removeEventListener('storage', handleThemeChanged);
     };
   }, []);

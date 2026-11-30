@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Sparkles } from 'lucide-react';
 import { Header } from '../components/ui/Header';
 import { Card } from '../components/ui/Card';
-import { getBodyPartImage } from '../services/bodyPartTheme';
+import { MuscleSvgBadge } from '../components/workout/MuscleSvgBadge';
 import { api } from '../services/api';
 import { AppLanguage, LocalizedLanguageRecord, getActiveLanguage, getStoredLanguage } from '../services/language';
 import { recordBookApplied } from '../services/bookUsage';
@@ -1101,17 +1101,14 @@ export function Tank1PlanScreen({ onBack }: Tank1PlanScreenProps) {
                   {day.targetMuscles && day.targetMuscles.length > 0 && (
                     <div className="grid shrink-0 grid-cols-3 gap-2">
                       {day.targetMuscles.map((muscle) => (
-                        <div
+                        <MuscleSvgBadge
                           key={`${day.dayLabel}-${muscle}`}
-                          className="h-10 w-10 overflow-hidden rounded-xl border border-white/10 bg-white/5"
-                          title={localizePlanText(muscle, language)}
-                        >
-                          <img
-                            src={getBodyPartImage(muscle)}
-                            alt={localizePlanText(muscle, language)}
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
+                          muscle={{ label: localizePlanText(muscle, language), sourceName: muscle }}
+                          className="h-10 w-10"
+                          figureClassName="h-full"
+                          showLabel={false}
+                          variant="bare"
+                        />
                       ))}
                     </div>
                   )}

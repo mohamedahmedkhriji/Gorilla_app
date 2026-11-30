@@ -1,19 +1,6 @@
 /* eslint-env node */
-import fs from 'fs';
-import path from 'path';
-import readline from 'readline';
-import { fileURLToPath } from 'url';
+import pool from '../database.js';
 import { computeUserAnalysisScoring } from './insightScoring.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..', '..');
-const DATASET_DIR = path.join(ROOT_DIR, 'dataset');
-
-const DATASET_FILES = {
-  onboarding: path.join(DATASET_DIR, 'gym_members_exercise_tracking_synthetic_data.csv'),
-  analysis: path.join(DATASET_DIR, 'health_fitness_dataset.csv'),
-};
 
 const cache = {
   onboarding: null,
@@ -21,48 +8,10 @@ const cache = {
   inFlight: null,
 };
 
-const toKey = (value) =>
-  String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-
 const parseNumber = (value) => {
-  const num = Number(String(value ?? '').trim());
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(typeof value === 'string' ? value.trim() : value);
   return Number.isFinite(num) ? num : null;
-};
-
-const parseCsvRow = (line) => {
-  const row = [];
-  let field = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i];
-    const next = line[i + 1];
-
-    if (char === '"') {
-      if (inQuotes && next === '"') {
-        field += '"';
-        i += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-      continue;
-    }
-
-    if (char === ',' && !inQuotes) {
-      row.push(field);
-      field = '';
-      continue;
-    }
-
-    field += char;
-  }
-
-  row.push(field);
-  return row.map((cell) => String(cell ?? '').trim());
 };
 
 const addToCount = (counter, key) => {
@@ -107,17 +56,6 @@ const classifyWithBaseline = (value, baseline) => {
   return 'average';
 };
 
-const createStat = () => ({ count: 0, sum: 0, sumSquares: 0, min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY });
-
-const pushStat = (stat, value) => {
-  if (!Number.isFinite(value)) return;
-  stat.count += 1;
-  stat.sum += value;
-  stat.sumSquares += value ** 2;
-  stat.min = Math.min(stat.min, value);
-  stat.max = Math.max(stat.max, value);
-};
-
 const finalizeStat = (stat) => {
   if (!stat || stat.count === 0) {
     return { count: 0, average: null, min: null, max: null, stdev: null };
@@ -133,20 +71,18 @@ const finalizeStat = (stat) => {
   };
 };
 
-const summarizeOnboardingDataset = () => {
-  const filePath = DATASET_FILES.onboarding;
-  if (!fs.existsSync(filePath)) {
-    throw new Error(`Missing dataset file: ${filePath}`);
+const summarizeOnboardingDataset = async () => {
+  const [rows] = await pool.query(
+    `SELECT age, gender, resting_bpm, calories_burned, workout_frequency_days_week,
+            workout_type, experience_level, bmi
+     FROM dataset_gym_members_tracking
+     ORDER BY id ASC`,
+  );
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('Onboarding dataset table is empty.');
   }
 
-  const raw = fs.readFileSync(filePath, 'utf8');
-  const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
-  const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
-  if (lines.length < 2) {
-    throw new Error('Onboarding dataset is empty.');
-  }
-
-  const header = parseCsvRow(lines[0]).map(toKey);
   const values = {
     age: [],
     bmi: [],
@@ -165,13 +101,7 @@ const summarizeOnboardingDataset = () => {
   let caloriesSum = 0;
   let caloriesCount = 0;
 
-  for (let i = 1; i < lines.length; i += 1) {
-    const cells = parseCsvRow(lines[i]);
-    const row = {};
-    for (let j = 0; j < header.length; j += 1) {
-      row[header[j]] = cells[j] ?? '';
-    }
-
+  for (const row of rows) {
     const age = parseNumber(row.age);
     const bmi = parseNumber(row.bmi);
     const restingBpm = parseNumber(row.resting_bpm);
@@ -204,9 +134,9 @@ const summarizeOnboardingDataset = () => {
   Object.values(values).forEach((arr) => arr.sort((a, b) => a - b));
 
   return {
-    source: path.basename(filePath),
+    source: 'dataset_gym_members_tracking',
     loadedAt: new Date().toISOString(),
-    rowCount: lines.length - 1,
+    rowCount: rows.length,
     averages: {
       age: toAverage(values.age.reduce((acc, n) => acc + n, 0), values.age.length),
       bmi: toAverage(values.bmi.reduce((acc, n) => acc + n, 0), values.bmi.length),
@@ -219,74 +149,78 @@ const summarizeOnboardingDataset = () => {
   };
 };
 
+const readAggregateStat = (row, prefix) => {
+  const count = Number(row[`${prefix}_count`] || 0);
+  if (count === 0) {
+    return { count: 0, sum: 0, sumSquares: 0, min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY };
+  }
+  return {
+    count,
+    sum: Number(row[`${prefix}_sum`] || 0),
+    sumSquares: Number(row[`${prefix}_sum_sq`] || 0),
+    min: Number(row[`${prefix}_min`]),
+    max: Number(row[`${prefix}_max`]),
+  };
+};
+
+const loadDistribution = async (column) => {
+  const [rows] = await pool.query(
+    `SELECT COALESCE(NULLIF(TRIM(${column}), ''), 'unknown') AS bucket, COUNT(*) AS n
+     FROM dataset_health_fitness
+     GROUP BY bucket`,
+  );
+  const out = {};
+  for (const row of rows) {
+    out[String(row.bucket || 'unknown')] = Number(row.n || 0);
+  }
+  return out;
+};
+
 const summarizeAnalysisDataset = async () => {
-  const filePath = DATASET_FILES.analysis;
-  if (!fs.existsSync(filePath)) {
-    throw new Error(`Missing dataset file: ${filePath}`);
+  const [[aggRows], gender, activityType, intensity, smokingStatus, healthCondition] = await Promise.all([
+    pool.query(
+      `SELECT
+         COUNT(*) AS row_count,
+         COUNT(age) AS age_count, SUM(age) AS age_sum, SUM(age * age) AS age_sum_sq, MIN(age) AS age_min, MAX(age) AS age_max,
+         COUNT(bmi) AS bmi_count, SUM(bmi) AS bmi_sum, SUM(bmi * bmi) AS bmi_sum_sq, MIN(bmi) AS bmi_min, MAX(bmi) AS bmi_max,
+         COUNT(daily_steps) AS dailySteps_count, SUM(daily_steps) AS dailySteps_sum, SUM(daily_steps * daily_steps) AS dailySteps_sum_sq, MIN(daily_steps) AS dailySteps_min, MAX(daily_steps) AS dailySteps_max,
+         COUNT(hours_sleep) AS hoursSleep_count, SUM(hours_sleep) AS hoursSleep_sum, SUM(hours_sleep * hours_sleep) AS hoursSleep_sum_sq, MIN(hours_sleep) AS hoursSleep_min, MAX(hours_sleep) AS hoursSleep_max,
+         COUNT(stress_level) AS stressLevel_count, SUM(stress_level) AS stressLevel_sum, SUM(stress_level * stress_level) AS stressLevel_sum_sq, MIN(stress_level) AS stressLevel_min, MAX(stress_level) AS stressLevel_max,
+         COUNT(hydration_level) AS hydrationLevel_count, SUM(hydration_level) AS hydrationLevel_sum, SUM(hydration_level * hydration_level) AS hydrationLevel_sum_sq, MIN(hydration_level) AS hydrationLevel_min, MAX(hydration_level) AS hydrationLevel_max,
+         COUNT(resting_heart_rate) AS restingHeartRate_count, SUM(resting_heart_rate) AS restingHeartRate_sum, SUM(resting_heart_rate * resting_heart_rate) AS restingHeartRate_sum_sq, MIN(resting_heart_rate) AS restingHeartRate_min, MAX(resting_heart_rate) AS restingHeartRate_max,
+         COUNT(blood_pressure_systolic) AS systolic_count, SUM(blood_pressure_systolic) AS systolic_sum, SUM(blood_pressure_systolic * blood_pressure_systolic) AS systolic_sum_sq, MIN(blood_pressure_systolic) AS systolic_min, MAX(blood_pressure_systolic) AS systolic_max,
+         COUNT(blood_pressure_diastolic) AS diastolic_count, SUM(blood_pressure_diastolic) AS diastolic_sum, SUM(blood_pressure_diastolic * blood_pressure_diastolic) AS diastolic_sum_sq, MIN(blood_pressure_diastolic) AS diastolic_min, MAX(blood_pressure_diastolic) AS diastolic_max,
+         COUNT(fitness_level) AS fitnessLevel_count, SUM(fitness_level) AS fitnessLevel_sum, SUM(fitness_level * fitness_level) AS fitnessLevel_sum_sq, MIN(fitness_level) AS fitnessLevel_min, MAX(fitness_level) AS fitnessLevel_max
+       FROM dataset_health_fitness`,
+    ),
+    loadDistribution('gender'),
+    loadDistribution('activity_type'),
+    loadDistribution('intensity'),
+    loadDistribution('smoking_status'),
+    loadDistribution('health_condition'),
+  ]);
+
+  const agg = aggRows[0] || {};
+  const rowCount = Number(agg.row_count || 0);
+  if (rowCount === 0) {
+    throw new Error('Analysis dataset table is empty.');
   }
 
   const stats = {
-    age: createStat(),
-    bmi: createStat(),
-    dailySteps: createStat(),
-    hoursSleep: createStat(),
-    stressLevel: createStat(),
-    hydrationLevel: createStat(),
-    restingHeartRate: createStat(),
-    systolic: createStat(),
-    diastolic: createStat(),
-    fitnessLevel: createStat(),
+    age: readAggregateStat(agg, 'age'),
+    bmi: readAggregateStat(agg, 'bmi'),
+    dailySteps: readAggregateStat(agg, 'dailySteps'),
+    hoursSleep: readAggregateStat(agg, 'hoursSleep'),
+    stressLevel: readAggregateStat(agg, 'stressLevel'),
+    hydrationLevel: readAggregateStat(agg, 'hydrationLevel'),
+    restingHeartRate: readAggregateStat(agg, 'restingHeartRate'),
+    systolic: readAggregateStat(agg, 'systolic'),
+    diastolic: readAggregateStat(agg, 'diastolic'),
+    fitnessLevel: readAggregateStat(agg, 'fitnessLevel'),
   };
-
-  const distributions = {
-    gender: {},
-    activityType: {},
-    intensity: {},
-    smokingStatus: {},
-    healthCondition: {},
-  };
-
-  const stream = fs.createReadStream(filePath);
-  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
-  let header = [];
-  let rowCount = 0;
-  let isFirstLine = true;
-
-  for await (const line of rl) {
-    if (!line || !line.trim()) continue;
-    const parsed = parseCsvRow(line);
-    if (isFirstLine) {
-      header = parsed.map(toKey);
-      isFirstLine = false;
-      continue;
-    }
-
-    rowCount += 1;
-    const row = {};
-    for (let i = 0; i < header.length; i += 1) {
-      row[header[i]] = parsed[i] ?? '';
-    }
-
-    pushStat(stats.age, parseNumber(row.age));
-    pushStat(stats.bmi, parseNumber(row.bmi));
-    pushStat(stats.dailySteps, parseNumber(row.daily_steps));
-    pushStat(stats.hoursSleep, parseNumber(row.hours_sleep));
-    pushStat(stats.stressLevel, parseNumber(row.stress_level));
-    pushStat(stats.hydrationLevel, parseNumber(row.hydration_level));
-    pushStat(stats.restingHeartRate, parseNumber(row.resting_heart_rate));
-    pushStat(stats.systolic, parseNumber(row.blood_pressure_systolic));
-    pushStat(stats.diastolic, parseNumber(row.blood_pressure_diastolic));
-    pushStat(stats.fitnessLevel, parseNumber(row.fitness_level));
-
-    addToCount(distributions.gender, row.gender);
-    addToCount(distributions.activityType, row.activity_type);
-    addToCount(distributions.intensity, row.intensity);
-    addToCount(distributions.smokingStatus, row.smoking_status);
-    addToCount(distributions.healthCondition, row.health_condition);
-  }
 
   return {
-    source: path.basename(filePath),
+    source: 'dataset_health_fitness',
     loadedAt: new Date().toISOString(),
     rowCount,
     stats,
@@ -302,7 +236,13 @@ const summarizeAnalysisDataset = async () => {
       bloodPressureDiastolic: finalizeStat(stats.diastolic),
       fitnessLevel: finalizeStat(stats.fitnessLevel),
     },
-    distributions,
+    distributions: {
+      gender,
+      activityType,
+      intensity,
+      smokingStatus,
+      healthCondition,
+    },
   };
 };
 
@@ -314,8 +254,12 @@ const ensureLoaded = async ({ forceRefresh = false } = {}) => {
   if (!forceRefresh && cache.inFlight) return cache.inFlight;
 
   cache.inFlight = (async () => {
-    cache.onboarding = summarizeOnboardingDataset();
-    cache.analysis = await summarizeAnalysisDataset();
+    const [onboarding, analysis] = await Promise.all([
+      summarizeOnboardingDataset(),
+      summarizeAnalysisDataset(),
+    ]);
+    cache.onboarding = onboarding;
+    cache.analysis = analysis;
     return cache;
   })();
 

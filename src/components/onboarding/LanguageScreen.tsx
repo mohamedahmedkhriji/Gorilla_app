@@ -1,13 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { Button } from '../ui/Button';
 import { AppLanguage, applyLanguage, getActiveLanguage, getStoredLanguage, pickLanguage } from '../../services/language';
+import { getAppAssetUrl, getLocalMediaUrl } from '../../services/workoutMedia';
 import { getOnboardingLanguage } from './onboardingI18n';
 
-const ENGLISH_FLAG = new URL('../../../assets/flags/English.png', import.meta.url).href;
-const ARABIC_FLAG = new URL('../../../assets/flags/العربية.png', import.meta.url).href;
-const ITALIAN_FLAG = new URL('../../../assets/flags/Italiano.png', import.meta.url).href;
-const GERMAN_FLAG = new URL('../../../assets/flags/Deutsch.png', import.meta.url).href;
-const FRENCH_FLAG = new URL('../../../assets/flags/france.png', import.meta.url).href;
+const ENGLISH_FLAG = getLocalMediaUrl('flags/English.png');
+const ARABIC_FLAG = getAppAssetUrl('flags/العربية.png');
+const ITALIAN_FLAG = getLocalMediaUrl('flags/Italiano.png');
+const GERMAN_FLAG = getLocalMediaUrl('flags/Deutsch.png');
+const FRENCH_FLAG = getLocalMediaUrl('flags/france.png');
 
 interface LanguageScreenProps {
   onNext: () => void;

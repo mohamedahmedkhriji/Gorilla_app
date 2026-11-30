@@ -12,6 +12,7 @@ import { AppLanguage, getActiveLanguage, getStoredLanguage, pickLanguage } from 
 import { offlineCacheKeys, readOfflineCacheValue } from '../services/offlineCache';
 import { BLOGS_COACHMARK_TOUR_ID, BLOGS_COACHMARK_VERSION, getCoachmarkUserScope, patchCoachmarkProgress, readCoachmarkProgress } from '../services/coachmarks';
 import { playReactionSound } from '../services/appSounds';
+import { getAppAssetUrl } from '../services/workoutMedia';
 import { useScreenshotProtection } from '../shared/useScreenshotProtection';
 import type { BlogComment, FeedCategory, FeedCursor, FeedTab, Post, PostCategory, ReactionOption, ReactionType, ShareDestination } from '../components/feed/types';
 
@@ -47,10 +48,10 @@ interface BlogsProps {
 }
 
 const REACTION_ASSETS: Record<ReactionType, string> = {
-  love: new URL('../../assets/reaction/love it.png', import.meta.url).href,
-  fire: new URL('../../assets/reaction/fire.png', import.meta.url).href,
-  power: new URL('../../assets/reaction/power.png', import.meta.url).href,
-  wow: new URL('../../assets/reaction/wow.png', import.meta.url).href,
+  love: getAppAssetUrl('reaction/love it.png'),
+  fire: getAppAssetUrl('reaction/fire.png'),
+  power: getAppAssetUrl('reaction/power.png'),
+  wow: getAppAssetUrl('reaction/wow.png'),
 };
 
 const enCopy = {

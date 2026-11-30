@@ -16,6 +16,7 @@ import { Card } from '../ui/Card';
 import { api } from '../../services/api';
 import { AppLanguage, getActiveLanguage, getStoredLanguage } from '../../services/language';
 import { MuscleSvgBadge } from '../workout/MuscleSvgBadge';
+import { IsolatedMuscleModal, getAnatomyCopy, resolveMuscleAnatomyTarget } from './IsolatedMuscleModal';
 
 interface StrengthScoreScreenProps {
   onBack: () => void;
@@ -760,6 +761,7 @@ export function StrengthScoreScreen({ onBack }: StrengthScoreScreenProps) {
   const [data, setData] = useState<StrengthScorePayload | null>(null);
   const [support, setSupport] = useState<StrengthSupportData>(defaultSupportData);
   const [showInfo, setShowInfo] = useState(false);
+  const [anatomyModalTarget, setAnatomyModalTarget] = useState<string | null>(null);
   const copy = STRENGTH_SCORE_I18N[language as keyof typeof STRENGTH_SCORE_I18N] || STRENGTH_SCORE_I18N.en;
   const toLocalizedTier = useCallback((value: string) => {
     const labels = TIER_LABELS_BY_LANGUAGE[language];
@@ -1358,7 +1360,16 @@ export function StrengthScoreScreen({ onBack }: StrengthScoreScreenProps) {
                     className="rounded-3xl border border-white/10 bg-card/80 p-4"
                   >
                     <div className="flex gap-3 sm:gap-4">
-                      <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-white/5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (resolveMuscleAnatomyTarget(muscle.name)) {
+                            setAnatomyModalTarget(muscle.name);
+                          }
+                        }}
+                        aria-label={`${toLocalizedMuscle(muscle.name)} - ${getAnatomyCopy(language).anatomyBtn}`}
+                        className="group relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-white/5 transition-transform hover:scale-105"
+                      >
                         <MuscleSvgBadge
                           muscle={{ label: toLocalizedMuscle(muscle.name), sourceName: muscle.name }}
                           className="h-full w-full"
@@ -1370,7 +1381,12 @@ export function StrengthScoreScreen({ onBack }: StrengthScoreScreenProps) {
                         <div className="absolute left-1 top-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                           #{index + 1}
                         </div>
-                      </div>
+                        {resolveMuscleAnatomyTarget(muscle.name) && (
+                          <div className="absolute bottom-0.5 right-0.5 rounded-full border border-accent/40 bg-black/75 px-1 py-0.5 text-[8px] font-bold text-accent">
+                            3D
+                          </div>
+                        )}
+                      </button>
 
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -1505,6 +1521,13 @@ export function StrengthScoreScreen({ onBack }: StrengthScoreScreenProps) {
         </div>,
         document.body,
       )}
+
+      <IsolatedMuscleModal
+        isOpen={Boolean(anatomyModalTarget)}
+        targetName={anatomyModalTarget}
+        onClose={() => setAnatomyModalTarget(null)}
+        language={language}
+      />
     </div>
   );
 }

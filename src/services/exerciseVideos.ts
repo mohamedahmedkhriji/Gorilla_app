@@ -1,11 +1,8 @@
-import genericCardioVideoUrl from '../../assets/intro.mp4';
-import cardioManVideoUrl from '../../assets/Workout/body part/cardio/cardio man.mp4';
-import cardioWomanVideoUrl from '../../assets/Workout/body part/cardio/cardio woman.mp4';
+import { getLocalMediaUrl, getWorkoutCardioGuideMedia, getWorkoutCategoryMedia, resolveApiMediaUrl, WORKOUT_CATEGORY_MEDIA } from './workoutMedia';
 import {
   inferExerciseVideoBodyPart,
   normalizeExerciseVideoLookup,
   resolveExerciseVideoBodyPart,
-  resolveExerciseVideoManifest,
 } from '../shared/exerciseVideoManifest.js';
 
 type ExerciseVideoLookupInput = {
@@ -55,15 +52,12 @@ export type ExerciseVideoMatch = {
   remoteMedia: ExerciseRemoteMedia | null;
 };
 
-const SUPABASE_EXERCISE_PREVIEWS_BASE =
-  'https://lubnxnffvdnconouixzm.supabase.co/storage/v1/object/public/exercise-previews';
-
-const makeSupabaseGifMatch = (
+const makeLocalGifMatch = (
   storagePath: string,
   assetName: string,
   bodyPart: string | null = null,
 ): ExerciseVideoMatch => ({
-  url: `${SUPABASE_EXERCISE_PREVIEWS_BASE}/${storagePath.split('/').map(encodeURIComponent).join('/')}`,
+  url: getLocalMediaUrl(storagePath),
   assetName,
   bodyPart,
   matchType: 'alias',
@@ -73,14 +67,14 @@ const makeSupabaseGifMatch = (
 
 const makeAdductorMachineMatch = (preferredAudience?: string | null): ExerciseVideoMatch => {
   if (normalizeMediaAudience(preferredAudience) === 'female') {
-    return makeSupabaseGifMatch(
+    return makeLocalGifMatch(
       'video/full legs/gif-female/adductor machine femme.gif',
       'full legs/gif-female/adductor machine femme.gif',
       'legs',
     );
   }
 
-  return makeSupabaseGifMatch(
+  return makeLocalGifMatch(
     'video/full legs/gif-male/adductor machine male.gif',
     'full legs/gif-male/adductor machine male.gif',
     'legs',
@@ -89,15 +83,15 @@ const makeAdductorMachineMatch = (preferredAudience?: string | null): ExerciseVi
 
 const DIRECT_VIDEO_OVERRIDES: Record<string, ExerciseVideoMatch> = {
   'liss cardio': {
-    url: genericCardioVideoUrl,
-    assetName: 'intro.mp4',
+    url: getWorkoutCardioGuideMedia().url,
+    assetName: getWorkoutCardioGuideMedia().storagePath,
     bodyPart: null,
     matchType: 'alias',
     mediaType: 'video',
     remoteMedia: null,
   },
   'burpee broad jumps': {
-    url: 'https://lubnxnffvdnconouixzm.supabase.co/storage/v1/object/public/exercise-previews/video/Hyrox/Burpee%20broad%20jumps%20male.gif',
+    url: getLocalMediaUrl('video/Hyrox/Burpee broad jumps male.gif'),
     assetName: 'Hyrox/Burpee broad jumps male.gif',
     bodyPart: null,
     matchType: 'alias',
@@ -105,7 +99,7 @@ const DIRECT_VIDEO_OVERRIDES: Record<string, ExerciseVideoMatch> = {
     remoteMedia: null,
   },
   'farmer carry': {
-    url: 'https://lubnxnffvdnconouixzm.supabase.co/storage/v1/object/public/exercise-previews/video/Hyrox/farmer%20carry%20male.gif',
+    url: getLocalMediaUrl('video/Hyrox/farmer carry male.gif'),
     assetName: 'Hyrox/farmer carry male.gif',
     bodyPart: null,
     matchType: 'alias',
@@ -113,7 +107,7 @@ const DIRECT_VIDEO_OVERRIDES: Record<string, ExerciseVideoMatch> = {
     remoteMedia: null,
   },
   'sandbag lunges': {
-    url: 'https://lubnxnffvdnconouixzm.supabase.co/storage/v1/object/public/exercise-previews/video/Hyrox/Sandbag%20lunges%20male.webp',
+    url: getLocalMediaUrl('video/Hyrox/Sandbag lunges male.webp'),
     assetName: 'Hyrox/Sandbag lunges male.webp',
     bodyPart: null,
     matchType: 'alias',
@@ -121,7 +115,7 @@ const DIRECT_VIDEO_OVERRIDES: Record<string, ExerciseVideoMatch> = {
     remoteMedia: null,
   },
   skierg: {
-    url: 'https://lubnxnffvdnconouixzm.supabase.co/storage/v1/object/public/exercise-previews/video/Hyrox/SkiErg.gif',
+    url: getLocalMediaUrl('video/Hyrox/SkiErg.gif'),
     assetName: 'Hyrox/SkiErg.gif',
     bodyPart: null,
     matchType: 'alias',
@@ -129,7 +123,7 @@ const DIRECT_VIDEO_OVERRIDES: Record<string, ExerciseVideoMatch> = {
     remoteMedia: null,
   },
   'sled pull light': {
-    url: 'https://lubnxnffvdnconouixzm.supabase.co/storage/v1/object/public/exercise-previews/video/Hyrox/Sled%20pull%20light%20male.gif',
+    url: getLocalMediaUrl('video/Hyrox/Sled pull light male.gif'),
     assetName: 'Hyrox/Sled pull light male.gif',
     bodyPart: null,
     matchType: 'alias',
@@ -137,7 +131,7 @@ const DIRECT_VIDEO_OVERRIDES: Record<string, ExerciseVideoMatch> = {
     remoteMedia: null,
   },
   'sled push light': {
-    url: 'https://lubnxnffvdnconouixzm.supabase.co/storage/v1/object/public/exercise-previews/video/Hyrox/Sled%20push%20light%20male.gif',
+    url: getLocalMediaUrl('video/Hyrox/Sled push light male.gif'),
     assetName: 'Hyrox/Sled push light male.gif',
     bodyPart: null,
     matchType: 'alias',
@@ -145,7 +139,7 @@ const DIRECT_VIDEO_OVERRIDES: Record<string, ExerciseVideoMatch> = {
     remoteMedia: null,
   },
   'wall balls': {
-    url: 'https://lubnxnffvdnconouixzm.supabase.co/storage/v1/object/public/exercise-previews/video/Hyrox/Wall%20balls%20male.gif',
+    url: getLocalMediaUrl('video/Hyrox/Wall balls male.gif'),
     assetName: 'Hyrox/Wall balls male.gif',
     bodyPart: null,
     matchType: 'alias',
@@ -200,18 +194,8 @@ const resolveDirectVideoOverride = (normalizedName: string, preferredAudience?: 
 };
 
 const getPreferredCardioVideoUrl = (preferredAudience?: string | null) => (
-  normalizeMediaAudience(preferredAudience) === 'female' ? cardioWomanVideoUrl : cardioManVideoUrl
+  getWorkoutCardioGuideMedia(preferredAudience).url
 );
-
-const videoModules = import.meta.glob('../../assets/Workout/body part/**/*.mp4', {
-  eager: true,
-  import: 'default',
-}) as Record<string, string>;
-
-const categoryVideoModules = import.meta.glob('../../assets/Workout/annanc/**/*.mp4', {
-  eager: true,
-  import: 'default',
-}) as Record<string, string>;
 
 const containsWholePhrase = (text: string, phrase: string) => (
   text === phrase
@@ -349,36 +333,7 @@ const matchesLookup = (exerciseName: string, alias: string) => {
   );
 };
 
-const videoAssets: ExerciseVideoAsset[] = Object.entries(videoModules).map(([sourcePath, url]) => {
-  const normalizedPath = sourcePath.replace(/\\/g, '/');
-  const pathParts = normalizedPath.split('/');
-  const fileName = pathParts[pathParts.length - 1] || '';
-  const folderName = String(pathParts[pathParts.length - 2] || '').trim();
-  const bodyPart = inferExerciseVideoBodyPart(folderName);
-  const folderTarget = inferSpecificVideoTarget(folderName);
-  return {
-    fileName,
-    normalizedFileName: normalizeExerciseVideoLookup(fileName),
-    simplifiedFileName: simplifyLookup(fileName),
-    bodyPart,
-    folderName,
-    folderTarget,
-    url,
-  };
-});
-
-const categoryVideoAssets = Object.entries(categoryVideoModules).map(([sourcePath, url]) => {
-  const normalizedPath = sourcePath.replace(/\\/g, '/');
-  const pathParts = normalizedPath.split('/');
-  const fileName = pathParts[pathParts.length - 1] || '';
-  const baseName = fileName.replace(/\.[^.]+$/, '');
-  return {
-    fileName,
-    bodyPart: inferExerciseVideoBodyPart(baseName),
-    normalizedName: normalizeExerciseVideoLookup(baseName),
-    url,
-  };
-});
+const videoAssets: ExerciseVideoAsset[] = [];
 
 const findAssetByFileName = (fileName: string) =>
   videoAssets.find((asset) => asset.fileName === fileName) || null;
@@ -465,10 +420,11 @@ const resolveRemoteMedia = (
       || compareRemoteMedia(left, right)
     ))[0];
   if (!remote) return null;
+  const resolvedUrl = resolveApiMediaUrl(String(remote.url || '').trim());
   return {
-    url: String(remote.url || '').trim(),
+    url: resolvedUrl,
     mediaType: normalizeRemoteMediaType(remote.mediaType) || 'video',
-    remoteMedia: remote,
+    remoteMedia: { ...remote, url: resolvedUrl },
   };
 };
 
@@ -509,30 +465,6 @@ const resolveHyroxPlanFallback = (
   if (/burpee broad jump/.test(normalizedName)) return DIRECT_VIDEO_OVERRIDES['burpee broad jumps'];
   if (/sandbag lunge/.test(normalizedName)) return DIRECT_VIDEO_OVERRIDES['sandbag lunges'];
   if (/wall ball/.test(normalizedName)) return DIRECT_VIDEO_OVERRIDES['wall balls'];
-
-  if (/goblet|front squat|back squat|squat pattern|light squat/.test(normalizedName)) {
-    return makeLocalAliasMatch('Goblet Squat QUADS.mp4') || makeLocalAliasMatch('Barbell Back Squat.mp4');
-  }
-
-  if (/romanian deadlift|deadlift|hinge/.test(normalizedName)) {
-    return makeLocalAliasMatch('romanian deadlift.mp4') || makeLocalAliasMatch('Deadlift .mp4');
-  }
-
-  if (/bench press|db press|upper push|push up|push-up/.test(normalizedName)) {
-    return makeLocalAliasMatch('Bench Press.mp4') || makeLocalAliasMatch('Push-up (Chest).mp4');
-  }
-
-  if (/upper pull|pull or row|seated row|cable row|lat pulldown|row variation/.test(normalizedName)) {
-    return makeLocalAliasMatch('Cable Back Row 1.mp4') || makeLocalAliasMatch('Front Pulldown (Back).mp4');
-  }
-
-  if (/walking lunge|reverse lunge|step up|step-up/.test(normalizedName)) {
-    return makeLocalAliasMatch('WALKING LUNGE.mp4') || makeLocalAliasMatch('step up.mp4');
-  }
-
-  if (/plank|dead bug/.test(normalizedName)) {
-    return makeLocalAliasMatch('Plank .mp4');
-  }
 
   if (normalizedName === 'row' || /ski ?erg or row/.test(normalizedName)) {
     return DIRECT_VIDEO_OVERRIDES.skierg;
@@ -583,14 +515,6 @@ export const resolveExerciseVideo = ({
   const hyroxFallback = resolveHyroxPlanFallback(normalizedName, preferredAudience);
   if (hyroxFallback) return hyroxFallback;
 
-  const manifestMatch = resolveExerciseVideoManifest({ name, muscle, bodyPart, targetMuscles });
-  if (manifestMatch.matchType === 'alias' && manifestMatch.fileName) {
-    const aliasAsset = findAssetByFileName(manifestMatch.fileName);
-    if (aliasAsset) {
-      return toMatch(aliasAsset, 'alias');
-    }
-  }
-
   const filenameMatch = videoAssets.find((asset) => {
     if (!doesAssetMatchTarget(asset, specificTarget, bodyPartKey)) return false;
     return matchesLookup(normalizedName, asset.normalizedFileName);
@@ -627,13 +551,6 @@ export const resolveExerciseVideo = ({
     }
   }
 
-  if (manifestMatch.matchType === 'fallback' && manifestMatch.fileName) {
-    const fallbackAsset = findAssetByFileName(manifestMatch.fileName);
-    if (fallbackAsset && doesAssetMatchTarget(fallbackAsset, specificTarget, bodyPartKey)) {
-      return toMatch(fallbackAsset, 'fallback');
-    }
-  }
-
   return {
     url: null,
     assetName: null,
@@ -648,16 +565,26 @@ export const resolveExerciseVideoUrl = (input: ExerciseVideoLookupInput) =>
   resolveExerciseVideo(input).url;
 
 export const resolveExerciseCategoryVideo = (muscle?: string | null) => {
-  const bodyPartKey = inferExerciseVideoBodyPart(muscle || '');
-  const normalizedName = normalizeExerciseVideoLookup(muscle || '');
-  const exactMatch = categoryVideoAssets.find((asset) => (
-    normalizedName && matchesLookup(normalizedName, asset.normalizedName)
-  ));
-  if (exactMatch) return exactMatch;
+  const directMatch = getWorkoutCategoryMedia(muscle);
+  if (directMatch) {
+    return {
+      fileName: directMatch.fileName,
+      bodyPart: inferExerciseVideoBodyPart(directMatch.normalizedName),
+      normalizedName: directMatch.normalizedName,
+      url: directMatch.url,
+    };
+  }
 
-  return categoryVideoAssets.find((asset) => (
-    bodyPartKey && asset.bodyPart === bodyPartKey
-  )) || null;
+  const bodyPartKey = inferExerciseVideoBodyPart(muscle || '');
+  const fallbackMatch = WORKOUT_CATEGORY_MEDIA.find((asset) => bodyPartKey && asset.normalizedName === bodyPartKey);
+  return fallbackMatch
+    ? {
+        fileName: fallbackMatch.fileName,
+        bodyPart: bodyPartKey,
+        normalizedName: fallbackMatch.normalizedName,
+        url: fallbackMatch.url,
+      }
+    : null;
 };
 
 export const listExerciseVideoAssets = (bodyPart?: string | null): ExerciseVideoAssetInfo[] => {

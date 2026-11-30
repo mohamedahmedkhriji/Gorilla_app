@@ -3,6 +3,7 @@ import { CoachmarkOverlay, type CoachmarkStep } from '../components/coachmarks/C
 import { ProgressDashboard } from '../components/progress/ProgressDashboard';
 import { BiWeeklyReport } from '../components/progress/BiWeeklyReport';
 import { MuscleRecoveryScreen } from '../components/progress/MuscleRecoveryScreen';
+import { MuscularAnatomyScreen } from '../components/progress/MuscularAnatomyScreen';
 import { BodyMeasurementsScreen } from '../components/progress/BodyMeasurementsScreen';
 import { ProgressPhotosScreen } from '../components/progress/ProgressPhotosScreen';
 import { ExerciseProgressScreen } from '../components/progress/ExerciseProgressScreen';
@@ -33,12 +34,13 @@ interface ProgressProps {
   onNavigateTab?: (tab: string) => void;
 }
 
-type ProgressView = 'dashboard' | 'report' | 'recovery' | 'measurements' | 'photos' | 'exercise' | 'insights' | 'weeklyCheckin' | 'strengthScore' | 'trainingVolume' | 'leaderboard';
+type ProgressView = 'dashboard' | 'report' | 'recovery' | 'muscularAnatomy' | 'measurements' | 'photos' | 'exercise' | 'insights' | 'weeklyCheckin' | 'strengthScore' | 'trainingVolume' | 'leaderboard';
 
 const SCREENSHOT_PROTECTED_PROGRESS_VIEWS = new Set([
   'dashboard',
   'report',
   'recovery',
+  'muscularAnatomy',
   'measurements',
   'photos',
   'exercise',
@@ -53,6 +55,7 @@ const PROGRESS_VIEW_ORDER = [
   'dashboard',
   'report',
   'recovery',
+  'muscularAnatomy',
   'measurements',
   'photos',
   'exercise',
@@ -465,6 +468,9 @@ export function Progress({
   if (view === 'recovery') {
     return renderTransitionedView(<MuscleRecoveryScreen onBack={() => setView('dashboard')} />);
   }
+  if (view === 'muscularAnatomy') {
+    return renderTransitionedView(<MuscularAnatomyScreen onBack={() => setView('dashboard')} />);
+  }
   if (view === 'measurements') {
     return renderTransitionedView(<BodyMeasurementsScreen onBack={() => setView('dashboard')} />);
   }
@@ -502,6 +508,7 @@ export function Progress({
           onViewReport={() => setView('report')}
           onViewTrainingVolume={() => setView('trainingVolume')}
           onViewMuscleReport={() => setView('recovery')}
+          onViewMuscularAnatomy={() => setView('muscularAnatomy')}
           onStartWorkout={() => onNavigateTab?.('workout')}
         />
       </ScreenSection>

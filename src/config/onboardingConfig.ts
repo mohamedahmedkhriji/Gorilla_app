@@ -566,13 +566,6 @@ export const DEFAULT_ONBOARDING_CONFIG: OnboardingConfig = {
         detail: 'Great when you want extra variety and balanced weekly workload.',
         days: [4, 5, 6],
       },
-      {
-        id: 'custom',
-        title: 'Customized Plan',
-        summary: 'Build a tailored split around your own priorities',
-        detail: 'Designed for advanced lifters who want maximum control over structure and volume.',
-        days: [2, 3, 4, 5, 6],
-      },
     ],
     sportPlan: [
       {

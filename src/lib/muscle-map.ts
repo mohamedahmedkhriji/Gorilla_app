@@ -52,6 +52,10 @@ const LOWER_BODY_MUSCLES: BodyMapMuscle[] = ['quadriceps', 'hamstring', 'gluteal
 export function recoveryMuscleToBodyMapSlugs(value: unknown): BodyMapMuscle[] {
   const key = normalizeMuscleKey(value);
 
+  if ((BODY_MAP_MUSCLES as readonly string[]).includes(key)) {
+    return [key as BodyMapMuscle];
+  }
+
   if (key === 'fu') {
     return LOWER_BODY_MUSCLES;
   }

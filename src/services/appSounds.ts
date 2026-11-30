@@ -1,7 +1,9 @@
-const accountCreatedSoundUrl = new URL('../../assets/sound/SUCCESS ACOUNT CRETING.wav', import.meta.url).href;
-const notificationSoundUrl = new URL('../../assets/sound/GET NOTIFICATION.wav', import.meta.url).href;
-const reactionSoundUrl = new URL('../../assets/sound/reactions.wav', import.meta.url).href;
-const myPlanSoundUrl = new URL('../../assets/sound/Myplan.wav', import.meta.url).href;
+import { getAppAssetUrl } from './workoutMedia';
+
+const accountCreatedSoundUrl = getAppAssetUrl('sound/SUCCESS ACOUNT CRETING.wav');
+const notificationSoundUrl = getAppAssetUrl('sound/GET NOTIFICATION.wav');
+const reactionSoundUrl = getAppAssetUrl('sound/reactions.wav');
+const myPlanSoundUrl = getAppAssetUrl('sound/Myplan.wav');
 
 const playSound = (url: string) => {
   if (typeof window === 'undefined') return;

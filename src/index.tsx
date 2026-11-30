@@ -10,9 +10,11 @@ import { App } from "./App";
 import { initializeTheme } from './services/theme';
 import { initializeLanguage } from './services/language';
 import { registerServiceWorker } from './services/pwa';
+import { injectAppFontFaces } from './services/workoutMedia';
 
 initializeTheme();
 initializeLanguage();
+injectAppFontFaces();
 registerServiceWorker();
 
 const container = document.getElementById("root");

@@ -1,11 +1,17 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Header } from '../ui/Header';
-import { SlidersHorizontal, ChevronDown, X, Zap } from 'lucide-react';
+import { SlidersHorizontal, ChevronDown, X, Zap, Box } from 'lucide-react';
 import { api } from '../../services/api';
 import { AppLanguage, getActiveLanguage, getStoredLanguage, normalizeLocalizedValue } from '../../services/language';
 import BodyMap from '../BodyMap';
 import { MuscleSvgBadge } from '../workout/MuscleSvgBadge';
+import {
+  ANATOMY_MUSCLE_NAMES,
+  IsolatedMuscleModal,
+  getAnatomyCopy,
+  resolveMuscleAnatomyTarget,
+} from './IsolatedMuscleModal';
 import {
   BodyMapLevels,
   BodyMapMuscle,
@@ -531,6 +537,9 @@ function RecoveryBodyMap({
   labels,
   selected,
   onMuscleSelect,
+  selectedAnatomyLabel,
+  anatomyButtonLabel,
+  onInspectSelected,
   themeVariant = 'default',
 }: {
   muscles: MuscleRecoveryItem[];
@@ -541,6 +550,9 @@ function RecoveryBodyMap({
   };
   selected?: BodyMapMuscle | null;
   onMuscleSelect?: (muscle: BodyMapMuscle) => void;
+  selectedAnatomyLabel?: string | null;
+  anatomyButtonLabel?: string;
+  onInspectSelected?: () => void;
   themeVariant?: 'default' | 'girls';
 }) {
   const [isGlitching, setIsGlitching] = useState(true);
@@ -571,6 +583,25 @@ function RecoveryBodyMap({
         selected={selected}
         onMuscle={onMuscleSelect}
       />
+      {selected && selectedAnatomyLabel && onInspectSelected && (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2">
+          <span className={`truncate text-xs font-semibold ${isGirlsTheme ? 'text-[#4A4A4A]' : 'text-white'}`}>
+            {selectedAnatomyLabel}
+          </span>
+          <button
+            type="button"
+            onClick={onInspectSelected}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+              isGirlsTheme
+                ? 'border-[#F9B2D7] bg-[#F9B2D7]/25 text-[#4A4A4A] hover:bg-[#F9B2D7]/40'
+                : 'border-accent/40 bg-accent/15 text-accent hover:bg-accent/25'
+            }`}
+          >
+            <Box className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{anatomyButtonLabel}</span>
+          </button>
+        </div>
+      )}
       <div className={`mt-4 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4 ${isGirlsTheme ? 'text-[#795E67]' : 'text-text-tertiary'}`}>
         <div className="flex items-center gap-1.5">
           <span className="h-3 w-3 rounded-full bg-error" />
@@ -1013,6 +1044,7 @@ export function MuscleRecoveryScreen({ onBack }: MuscleRecoveryScreenProps) {
   const [language, setLanguage] = useState<AppLanguage>(() => getActiveLanguage(getStoredLanguage()));
   const [selectedBodyMapMuscle, setSelectedBodyMapMuscle] = useState<BodyMapMuscle | null>(null);
   const [selectedRecoveryMuscleKey, setSelectedRecoveryMuscleKey] = useState<string | null>(null);
+  const [anatomyModalTarget, setAnatomyModalTarget] = useState<string | null>(null);
   const [themeRefreshKey, setThemeRefreshKey] = useState(0);
   const isArabic = language === 'ar';
   const legacyCopy = {
@@ -1458,13 +1490,37 @@ export function MuscleRecoveryScreen({ onBack }: MuscleRecoveryScreenProps) {
                 <span className={`shrink-0 rounded-full px-3 py-1.5 font-electrolize text-xs font-bold ${getStatusColor(m.score)}`}>
                   {m.score}%
                 </span>
-                <MuscleSvgBadge
-                  muscle={{ label: toLocalizedMuscle(m.name), sourceName: m.muscle || m.name }}
-                  align="right"
-                  className="w-[58px]"
-                  figureClassName="h-[46px]"
-                  showLabel={false}
-                />
+                {resolveMuscleAnatomyTarget(m.muscle || m.name) ? (
+                  <button
+                    type="button"
+                    onClick={() => setAnatomyModalTarget(m.muscle || m.name)}
+                    aria-label={`${toLocalizedMuscle(m.name)} - ${getAnatomyCopy(language).anatomyBtn}`}
+                    className="group relative shrink-0 rounded-xl p-0.5 transition-transform hover:scale-105 focus:outline-none"
+                  >
+                    <MuscleSvgBadge
+                      muscle={{ label: toLocalizedMuscle(m.name), sourceName: m.muscle || m.name }}
+                      align="right"
+                      className="w-[58px]"
+                      figureClassName="h-[46px]"
+                      showLabel={false}
+                    />
+                    <span className={`absolute -bottom-1 -right-1 rounded-full border px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider shadow-sm ${
+                      isGirlsTheme
+                        ? 'border-[#E2B4BD] bg-white text-[#795E67]'
+                        : 'border-accent/45 bg-[#0B121B] text-accent'
+                    }`}>
+                      3D
+                    </span>
+                  </button>
+                ) : (
+                  <MuscleSvgBadge
+                    muscle={{ label: toLocalizedMuscle(m.name), sourceName: m.muscle || m.name }}
+                    align="right"
+                    className="w-[58px]"
+                    figureClassName="h-[46px]"
+                    showLabel={false}
+                  />
+                )}
               </div>
             </div>
           ))}
@@ -1631,6 +1687,17 @@ export function MuscleRecoveryScreen({ onBack }: MuscleRecoveryScreenProps) {
             }}
             selected={selectedBodyMapMuscle}
             onMuscleSelect={handleBodyMapMuscleSelect}
+            selectedAnatomyLabel={
+              selectedBodyMapMuscle
+                ? (ANATOMY_MUSCLE_NAMES[language]?.[selectedBodyMapMuscle] || ANATOMY_MUSCLE_NAMES.en[selectedBodyMapMuscle])
+                : null
+            }
+            anatomyButtonLabel={getAnatomyCopy(language).anatomyBtn}
+            onInspectSelected={
+              selectedBodyMapMuscle
+                ? () => setAnatomyModalTarget(selectedBodyMapMuscle)
+                : undefined
+            }
             themeVariant={isGirlsTheme ? 'girls' : 'default'}
           />
         )}
@@ -1645,6 +1712,14 @@ export function MuscleRecoveryScreen({ onBack }: MuscleRecoveryScreenProps) {
           </React.Fragment>
         ))}
       </div>
+
+      <IsolatedMuscleModal
+        isOpen={Boolean(anatomyModalTarget)}
+        targetName={anatomyModalTarget}
+        onClose={() => setAnatomyModalTarget(null)}
+        language={language}
+        isGirlsTheme={isGirlsTheme}
+      />
     </div>);
 
 }

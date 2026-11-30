@@ -11,9 +11,10 @@ import { AppLanguage, LocalizedLanguageRecord, getActiveLanguage } from '../serv
 import { BOOK_USAGE_UPDATED_EVENT, readBookUsage, type BookUsageMap } from '../services/bookUsage';
 import { getAssignedBookPlan } from '../services/bookPlanSelection';
 import { useScrollToTopOnChange } from '../shared/scroll';
+import { getAppAssetUrl } from '../services/workoutMedia';
 
-const tank1CoverImage = new URL('../../assets/emoji/T-1.png', import.meta.url).href;
-const vipIcon = new URL('../../assets/emoji/vip.png', import.meta.url).href;
+const tank1CoverImage = getAppAssetUrl('emoji/T-1.png');
+const vipIcon = getAppAssetUrl('emoji/vip.png');
 
 interface BooksLibraryProps {
   onBack: () => void;

@@ -10,6 +10,10 @@ import { stripExercisePrefix } from '../../services/exerciseName';
 import { translateProgramText } from '../../services/programI18n';
 import { useScreenshotProtection } from '../../shared/useScreenshotProtection';
 import { MuscleSvgBadge } from './MuscleSvgBadge';
+import {
+  IsolatedMuscleModal,
+  resolveMuscleAnatomyTarget,
+} from '../progress/IsolatedMuscleModal';
 import { playMyPlanSound } from '../../services/appSounds';
 import type { ExerciseRemoteMedia } from '../../services/exerciseVideos';
 
@@ -217,18 +221,51 @@ const shouldUseGirlsTheme = () => {
   return isGirlsStyleValue(user?.gender) || isGirlsStyleValue(profile?.gender) || profile?.onboardingTheme === 'girls';
 };
 
-function TargetMuscleCards({ muscles, themeVariant = 'default' }: { muscles: TargetMuscleDisplay[]; themeVariant?: 'default' | 'girls' }) {
+function TargetMuscleCards({
+  muscles,
+  themeVariant = 'default',
+  onInspectMuscle,
+}: {
+  muscles: TargetMuscleDisplay[];
+  themeVariant?: 'default' | 'girls';
+  onInspectMuscle?: (muscleName: string) => void;
+}) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-      {muscles.map((muscle) => (
-        <MuscleSvgBadge
-          key={muscle.name}
-          muscle={{ label: muscle.name, sourceName: muscle.sourceName || canonicalizeMuscleLabel(muscle.name) }}
-          className="w-full"
-          figureClassName="h-24 sm:h-28"
-          themeVariant={themeVariant}
-        />
-      ))}
+      {muscles.map((muscle) => {
+        const lookup = muscle.sourceName || canonicalizeMuscleLabel(muscle.name);
+        const canInspect = Boolean(onInspectMuscle && resolveMuscleAnatomyTarget(lookup));
+        return canInspect ? (
+          <button
+            key={muscle.name}
+            type="button"
+            onClick={() => onInspectMuscle?.(lookup)}
+            className="group relative w-full rounded-2xl text-left transition-transform hover:scale-[1.02] focus:outline-none"
+          >
+            <MuscleSvgBadge
+              muscle={{ label: muscle.name, sourceName: lookup }}
+              className="w-full"
+              figureClassName="h-24 sm:h-28"
+              themeVariant={themeVariant}
+            />
+            <span className={`pointer-events-none absolute right-2 top-2 rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shadow-sm ${
+              themeVariant === 'girls'
+                ? 'border-[#E2B4BD] bg-white/95 text-[#795E67]'
+                : 'border-accent/45 bg-[#0B121B]/90 text-accent'
+            }`}>
+              3D
+            </span>
+          </button>
+        ) : (
+          <MuscleSvgBadge
+            key={muscle.name}
+            muscle={{ label: muscle.name, sourceName: lookup }}
+            className="w-full"
+            figureClassName="h-24 sm:h-28"
+            themeVariant={themeVariant}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -612,6 +649,7 @@ export function WorkoutPlanScreen({
   const [isSubmittingMissDay, setIsSubmittingMissDay] = useState(false);
   const [isSubmittingMarkDone, setIsSubmittingMarkDone] = useState(false);
   const [lastWeights, setLastWeights] = useState<Record<string, number>>({});
+  const [anatomyModalTarget, setAnatomyModalTarget] = useState<string | null>(null);
   const [styleGender, setStyleGender] = useState(() => readStoredStyleGender());
   const copy = LOCALIZED_WORKOUT_PLAN_I18N[language] || LOCALIZED_WORKOUT_PLAN_I18N.en;
   const isArabic = language === 'ar';
@@ -1072,7 +1110,11 @@ export function WorkoutPlanScreen({
               {copy.targetMuscles}
             </div>
             {displayTargetMuscles.length > 0 ? (
-              <TargetMuscleCards muscles={displayTargetMuscles} themeVariant={isGirlsTheme ? 'girls' : 'default'} />
+              <TargetMuscleCards
+                muscles={displayTargetMuscles}
+                themeVariant={isGirlsTheme ? 'girls' : 'default'}
+                onInspectMuscle={(lookup) => setAnatomyModalTarget(lookup)}
+              />
             ) : (
               <div className={emptyCardClassName}>
                 {copy.targetMusclesEmpty}
@@ -1791,6 +1833,14 @@ export function WorkoutPlanScreen({
           box-shadow: 0 0 4px color-mix(in srgb, var(--seg-on) 65%, transparent), 0 0 7px color-mix(in srgb, var(--seg-on) 30%, transparent);
         }
       `}</style>
+
+      <IsolatedMuscleModal
+        isOpen={Boolean(anatomyModalTarget)}
+        targetName={anatomyModalTarget}
+        onClose={() => setAnatomyModalTarget(null)}
+        language={language}
+        isGirlsTheme={isGirlsTheme}
+      />
     </div>
   );
 }

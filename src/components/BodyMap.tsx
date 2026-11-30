@@ -30,6 +30,10 @@ type BodyMapProps = {
   onMuscle?: (muscle: BodyMapMuscle) => void;
   selected?: BodyMapMuscle | null;
   view?: 'front' | 'back' | 'both';
+  colorMode?: 'levels' | 'anatomy';
+  requestedFace?: 'front' | 'back' | null;
+  isolateSelected?: boolean;
+  muscleNames?: Partial<Record<BodyMapMuscle, string>>;
 };
 
 const getStoredBodyMapBody = () => resolvePreferredBodyMapBody(getStoredAppUser()?.gender);
@@ -98,6 +102,10 @@ export default function BodyMap({
   onMuscle,
   selected = null,
   view = 'both',
+  colorMode = 'levels',
+  requestedFace = null,
+  isolateSelected = false,
+  muscleNames,
 }: BodyMapProps) {
   const [webGLFailed, setWebGLFailed] = useState(false);
   const paths = useBodyPaths();
@@ -136,6 +144,10 @@ export default function BodyMap({
             onMuscle={onMuscle}
             selected={selected}
             view={view}
+            colorMode={colorMode}
+            requestedFace={requestedFace}
+            isolateSelected={isolateSelected}
+            muscleNames={muscleNames}
             onWebGLUnsupported={() => setWebGLFailed(true)}
           />
         </Suspense>

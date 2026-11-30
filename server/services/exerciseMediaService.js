@@ -1,4 +1,4 @@
-import { getSupabaseClient } from './supabase.js';
+import pool from '../database.js';
 
 const EXERCISE_CACHE_TTL_MS = 5 * 60 * 1000;
 const MEDIA_QUERY_CHUNK_SIZE = 400;
@@ -65,8 +65,14 @@ const normalizeMediaType = (value) => {
 
 const isActiveValue = (value) => value === true || value === 1 || value === '1' || value == null;
 
+export const toLocalMediaApiPath = (storagePath) => {
+  const clean = String(storagePath || '').replace(/^\/+/, '').trim();
+  if (!clean) return null;
+  return `/api/media/${clean.split('/').map(encodeURIComponent).join('/')}`;
+};
+
 const normalizeMediaRecord = (record, getMediaUrl) => {
-  const storageBucket = String(record?.storage_bucket || '').trim();
+  const storageBucket = String(record?.storage_bucket || '').trim() || 'local-db';
   const storagePath = String(record?.storage_path || '').trim();
 
   return {
@@ -129,14 +135,54 @@ const chunkArray = (items, size) => {
 };
 
 const getMediaUrlBuilder = (client) => ({ storageBucket, storagePath }) => {
-  if (!client || !storageBucket || !storagePath) return null;
-
-  try {
-    const result = client.storage.from(storageBucket).getPublicUrl(storagePath);
-    return result?.data?.publicUrl || null;
-  } catch {
-    return null;
+  if (!storagePath) return null;
+  if (client?.storage) {
+    if (!storageBucket) return null;
+    try {
+      const result = client.storage.from(storageBucket).getPublicUrl(storagePath);
+      return result?.data?.publicUrl || null;
+    } catch {
+      return null;
+    }
   }
+  return toLocalMediaApiPath(storagePath);
+};
+
+const buildExerciseLookupCache = (rows, selectColumns, loadedAt) => {
+  const activeRows = Array.isArray(rows) ? rows.filter((row) => isActiveValue(row?.is_active)) : [];
+  const bySlug = new Map();
+  const byName = new Map();
+
+  activeRows.forEach((row) => {
+    const name = String(row?.name || row?.canonical_name || '').trim();
+    const slug = String(row?.slug || '').trim();
+    if (slug) bySlug.set(normalizeText(slug), row);
+    if (name) {
+      byName.set(normalizeText(name), row);
+      bySlug.set(slugifyExerciseIdentity(name), row);
+    }
+  });
+
+  return {
+    loadedAt,
+    rows: activeRows,
+    bySlug,
+    byName,
+    selectColumns,
+  };
+};
+
+const readLocalExercises = async () => {
+  const now = Date.now();
+  if (exerciseCache && now - exerciseCache.loadedAt < EXERCISE_CACHE_TTL_MS) {
+    return exerciseCache;
+  }
+
+  const [rows] = await pool.query(
+    'SELECT id, name, slug, is_active FROM catalog_exercises WHERE is_active = 1',
+  );
+  exerciseCache = buildExerciseLookupCache(rows, 'id,name,slug,is_active', now);
+  return exerciseCache;
 };
 
 const readSupabaseExercises = async (client) => {
@@ -157,34 +203,14 @@ const readSupabaseExercises = async (client) => {
       continue;
     }
 
-    const rows = Array.isArray(data) ? data.filter((row) => isActiveValue(row?.is_active)) : [];
-    const bySlug = new Map();
-    const byName = new Map();
-
-    rows.forEach((row) => {
-      const name = String(row?.name || row?.canonical_name || '').trim();
-      const slug = String(row?.slug || '').trim();
-      if (slug) bySlug.set(normalizeText(slug), row);
-      if (name) {
-        byName.set(normalizeText(name), row);
-        bySlug.set(slugifyExerciseIdentity(name), row);
-      }
-    });
-
-    exerciseCache = {
-      loadedAt: now,
-      rows,
-      bySlug,
-      byName,
-      selectColumns,
-    };
+    exerciseCache = buildExerciseLookupCache(data, selectColumns, now);
     return exerciseCache;
   }
 
-  throw lastError || new Error('Unable to load Supabase exercises');
+  throw lastError || new Error('Unable to load exercises');
 };
 
-const resolveSupabaseExercise = (exercise, cache) => {
+const resolveCatalogExercise = (exercise, cache) => {
   for (const key of getExerciseLookupVariants(exercise?.slug || exercise?.exerciseSlug || exercise?.exercise_slug)) {
     if (cache.bySlug.has(key)) return cache.bySlug.get(key);
   }
@@ -209,13 +235,14 @@ const emptyResult = (reason = 'unavailable') => ({
   },
 });
 
-export const getExerciseMediaForExercises = async (exercises = [], {
-  gender = null,
-  client = getSupabaseClient(),
-} = {}) => {
+export const getExerciseMediaForExercises = async (exercises = [], options = {}) => {
+  const { gender = null } = options;
+  const hasExplicitClient = Object.prototype.hasOwnProperty.call(options, 'client');
+  const client = hasExplicitClient ? options.client : null;
+
   const requested = Array.isArray(exercises) ? exercises.filter(Boolean) : [];
   if (!requested.length) return emptyResult('empty');
-  if (!client) {
+  if (hasExplicitClient && !client) {
     return {
       ...emptyResult('not_configured'),
       stats: { ...emptyResult('not_configured').stats, requested: requested.length, localFallback: requested.length },
@@ -223,16 +250,18 @@ export const getExerciseMediaForExercises = async (exercises = [], {
   }
 
   try {
-    const exerciseLookup = await readSupabaseExercises(client);
+    const exerciseLookup = client
+      ? await readSupabaseExercises(client)
+      : await readLocalExercises();
     const matched = [];
     const matchedIds = new Set();
 
     requested.forEach((exercise, index) => {
-      const supabaseExercise = resolveSupabaseExercise(exercise, exerciseLookup);
-      if (!supabaseExercise?.id) return;
+      const catalogExercise = resolveCatalogExercise(exercise, exerciseLookup);
+      if (!catalogExercise?.id) return;
 
       const key = String(exercise?.mediaKey || exercise?.id || exercise?.exerciseCatalogId || exercise?.exerciseName || exercise?.name || index);
-      const exerciseId = String(supabaseExercise.id);
+      const exerciseId = String(catalogExercise.id);
       matched.push({ key, exerciseId });
       matchedIds.add(exerciseId);
     });
@@ -254,15 +283,28 @@ export const getExerciseMediaForExercises = async (exercises = [], {
 
     for (const chunk of chunkArray([...matchedIds], MEDIA_QUERY_CHUNK_SIZE)) {
       mediaQueryCount += 1;
-      const { data, error } = await client
-        .from('exercise_media')
-        .select('id,exercise_id,media_type,audience,storage_bucket,storage_path,access_level,sort_order,is_active')
-        .in('exercise_id', chunk)
-        .eq('is_active', true);
+      let rows;
+      if (client) {
+        const { data, error } = await client
+          .from('exercise_media')
+          .select('id,exercise_id,media_type,audience,storage_bucket,storage_path,access_level,sort_order,is_active')
+          .in('exercise_id', chunk)
+          .eq('is_active', true);
+        if (error) throw error;
+        rows = data;
+      } else {
+        const placeholders = chunk.map(() => '?').join(',');
+        const [dbRows] = await pool.query(
+          `SELECT id, exercise_id, media_type, audience, storage_bucket, storage_path, access_level, sort_order, is_active
+           FROM catalog_exercise_media
+           WHERE exercise_id IN (${placeholders})
+             AND is_active = 1`,
+          chunk.map(Number),
+        );
+        rows = dbRows;
+      }
 
-      if (error) throw error;
-
-      (Array.isArray(data) ? data : []).forEach((row) => {
+      (Array.isArray(rows) ? rows : []).forEach((row) => {
         const exerciseId = String(row?.exercise_id || '');
         if (!exerciseId) return;
         const normalized = normalizeMediaRecord(row, getMediaUrl);
@@ -298,7 +340,7 @@ export const getExerciseMediaForExercises = async (exercises = [], {
     };
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
-      console.warn('[ExerciseMedia] Supabase media lookup failed:', error?.message || error);
+      console.warn('[ExerciseMedia] Media lookup failed:', error?.message || error);
     }
     return {
       ...emptyResult('supabase_error'),

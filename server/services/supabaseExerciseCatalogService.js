@@ -1,5 +1,5 @@
-import { getSupabaseClient } from './supabase.js';
-import { selectPrimaryMedia, normalizeMediaAudience } from './exerciseMediaService.js';
+import pool from '../database.js';
+import { selectPrimaryMedia, normalizeMediaAudience, toLocalMediaApiPath } from './exerciseMediaService.js';
 
 const CATALOG_CACHE_TTL_MS = 2 * 60 * 1000;
 const SUPABASE_PAGE_SIZE = 1000;
@@ -31,12 +31,16 @@ const compareMediaOrder = (left, right) => (
 );
 
 const getMediaUrlBuilder = (client) => ({ storageBucket, storagePath }) => {
-  if (!client || !storageBucket || !storagePath) return null;
-  try {
-    return client.storage.from(storageBucket).getPublicUrl(storagePath)?.data?.publicUrl || null;
-  } catch {
-    return null;
+  if (!storagePath) return null;
+  if (client?.storage) {
+    if (!storageBucket) return null;
+    try {
+      return client.storage.from(storageBucket).getPublicUrl(storagePath)?.data?.publicUrl || null;
+    } catch {
+      return null;
+    }
   }
+  return toLocalMediaApiPath(storagePath);
 };
 
 const fetchAll = async (client, table, select, buildQuery = (query) => query) => {
@@ -53,7 +57,7 @@ const fetchAll = async (client, table, select, buildQuery = (query) => query) =>
 };
 
 const normalizeMediaRecord = (record, getMediaUrl) => {
-  const storageBucket = String(record?.storage_bucket || '').trim();
+  const storageBucket = String(record?.storage_bucket || '').trim() || 'local-db';
   const storagePath = String(record?.storage_path || '').trim();
   return {
     id: Number(record?.id || 0) || record?.id || null,
@@ -83,33 +87,89 @@ const buildMuscleResponse = (exercise) => {
   };
 };
 
-const readCanonicalCatalog = async (client = getSupabaseClient()) => {
-  if (!client) throw new Error('Supabase is not configured');
+const readLocalCatalogSources = async () => {
+  const [
+    [exercises],
+    [mediaRows],
+    [categoryRows],
+    [categoryLinks],
+    [muscles],
+    [muscleLinks],
+  ] = await Promise.all([
+    pool.query(
+      `SELECT id, name, slug, description, equipment, difficulty, difficulty_level, preparation, execution, mechanics, force_type, is_active
+       FROM catalog_exercises
+       WHERE is_active = 1
+       ORDER BY name ASC`,
+    ),
+    pool.query(
+      `SELECT id, exercise_id, media_type, audience, storage_bucket, storage_path, access_level, sort_order, is_active
+       FROM catalog_exercise_media
+       WHERE is_active = 1
+       ORDER BY sort_order ASC, id ASC`,
+    ),
+    pool.query(
+      `SELECT id, name, slug, sort_order, is_active
+       FROM catalog_muscle_categories
+       WHERE is_active = 1
+       ORDER BY sort_order ASC`,
+    ),
+    pool.query('SELECT exercise_id, category_id, is_primary FROM catalog_exercise_categories'),
+    pool.query(
+      `SELECT id, name, slug, muscle_group, is_active
+       FROM catalog_muscles
+       WHERE is_active = 1
+       ORDER BY name ASC`,
+    ),
+    pool.query('SELECT exercise_id, muscle_id, role FROM catalog_exercise_muscles'),
+  ]);
 
+  return { exercises, mediaRows, categoryRows, categoryLinks, muscles, muscleLinks };
+};
+
+const readCanonicalCatalog = async (client = null) => {
   const now = Date.now();
   if (catalogCache && now - catalogCache.loadedAt < CATALOG_CACHE_TTL_MS) {
     return catalogCache;
   }
 
-  const [
-    exercises,
-    mediaRows,
-    categoryRows,
-    categoryLinks,
-    muscles,
-    muscleLinks,
-  ] = await Promise.all([
-    fetchAll(client, 'exercises', 'id,name,slug,description,equipment,difficulty,difficulty_level,preparation,execution,mechanics,force_type,is_active', (query) =>
-      query.eq('is_active', true).order('name', { ascending: true })),
-    fetchAll(client, 'exercise_media', 'id,exercise_id,media_type,audience,storage_bucket,storage_path,access_level,sort_order,is_active', (query) =>
-      query.eq('is_active', true).order('sort_order', { ascending: true }).order('id', { ascending: true })),
-    fetchAll(client, 'muscle_categories', 'id,name,slug,sort_order,is_active', (query) =>
-      query.eq('is_active', true).order('sort_order', { ascending: true })),
-    fetchAll(client, 'exercise_categories', 'exercise_id,category_id,is_primary'),
-    fetchAll(client, 'muscles', 'id,name,slug,muscle_group,is_active', (query) =>
-      query.eq('is_active', true).order('name', { ascending: true })),
-    fetchAll(client, 'exercise_muscles', 'exercise_id,muscle_id,role'),
-  ]);
+  let exercises;
+  let mediaRows;
+  let categoryRows;
+  let categoryLinks;
+  let muscles;
+  let muscleLinks;
+
+  if (client) {
+    [
+      exercises,
+      mediaRows,
+      categoryRows,
+      categoryLinks,
+      muscles,
+      muscleLinks,
+    ] = await Promise.all([
+      fetchAll(client, 'exercises', 'id,name,slug,description,equipment,difficulty,difficulty_level,preparation,execution,mechanics,force_type,is_active', (query) =>
+        query.eq('is_active', true).order('name', { ascending: true })),
+      fetchAll(client, 'exercise_media', 'id,exercise_id,media_type,audience,storage_bucket,storage_path,access_level,sort_order,is_active', (query) =>
+        query.eq('is_active', true).order('sort_order', { ascending: true }).order('id', { ascending: true })),
+      fetchAll(client, 'muscle_categories', 'id,name,slug,sort_order,is_active', (query) =>
+        query.eq('is_active', true).order('sort_order', { ascending: true })),
+      fetchAll(client, 'exercise_categories', 'exercise_id,category_id,is_primary'),
+      fetchAll(client, 'muscles', 'id,name,slug,muscle_group,is_active', (query) =>
+        query.eq('is_active', true).order('name', { ascending: true })),
+      fetchAll(client, 'exercise_muscles', 'exercise_id,muscle_id,role'),
+    ]);
+  } else {
+    ({
+      exercises,
+      mediaRows,
+      categoryRows,
+      categoryLinks,
+      muscles,
+      muscleLinks,
+    } = await readLocalCatalogSources());
+  }
 
   const getMediaUrl = getMediaUrlBuilder(client);
   const categoriesById = new Map(categoryRows.map((category) => [Number(category.id), {
@@ -127,7 +187,7 @@ const readCanonicalCatalog = async (client = getSupabaseClient()) => {
 
   const mediaByExerciseId = new Map();
   mediaRows.forEach((row) => {
-    if (row.storage_bucket !== EXERCISE_PREVIEW_BUCKET) return;
+    if (client && row.storage_bucket !== EXERCISE_PREVIEW_BUCKET) return;
     const exerciseId = Number(row.exercise_id || 0);
     if (!exerciseId) return;
     const media = normalizeMediaRecord(row, getMediaUrl);
@@ -224,7 +284,7 @@ export const clearSupabaseCatalogCacheForTests = () => {
 };
 
 export const listSupabaseExerciseFilters = async (options = {}) => {
-  const catalog = await readCanonicalCatalog(options.client);
+  const catalog = await readCanonicalCatalog(options.client || null);
   return {
     filters: catalog.filters,
     filterDetails: catalog.filterDetails,
@@ -237,7 +297,7 @@ export const listSupabaseExercises = async ({
   limit = 1000,
   offset = 0,
   gender = null,
-  client = getSupabaseClient(),
+  client = null,
 } = {}) => {
   const catalog = await readCanonicalCatalog(client);
   const filterKey = normalizeSlug(filter);
@@ -276,7 +336,7 @@ export const listSupabaseExercises = async ({
 };
 
 export const getSupabaseExerciseMuscles = async (exerciseId, options = {}) => {
-  const catalog = await readCanonicalCatalog(options.client);
+  const catalog = await readCanonicalCatalog(options.client || null);
   const exercise = catalog.rows.find((entry) => Number(entry.id) === Number(exerciseId));
   if (!exercise) return null;
 
@@ -292,7 +352,7 @@ export const getSupabaseExerciseMuscles = async (exerciseId, options = {}) => {
 
 export const getSupabaseExercisesByIds = async (exerciseIds = [], {
   gender = null,
-  client = getSupabaseClient(),
+  client = null,
 } = {}) => {
   const ids = [...new Set(
     (Array.isArray(exerciseIds) ? exerciseIds : [])
@@ -318,7 +378,7 @@ export const getSupabaseExercisesByIds = async (exerciseIds = [], {
   return result;
 };
 
-export const resolveSupabaseExerciseMusclesByName = async ({ name, muscleHint = null, client = getSupabaseClient() } = {}) => {
+export const resolveSupabaseExerciseMusclesByName = async ({ name, muscleHint = null, client = null } = {}) => {
   const catalog = await readCanonicalCatalog(client);
   const normalizedName = normalizeText(name);
   const slug = normalizeSlug(name);

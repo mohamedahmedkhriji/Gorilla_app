@@ -6,9 +6,11 @@ import { PostWorkoutSummary, type WorkoutDaySummaryData } from '../components/wo
 import { T2PostWorkoutCheckInCard } from '../components/workout/T2PostWorkoutCheckInCard';
 import { ExerciseVideoScreen } from '../components/workout/ExerciseVideoScreen';
 import { WorkoutPlanScreen } from '../components/workout/WorkoutPlanScreen';
+import { PlanChoiceModal } from '../components/workout/PlanChoiceModal';
 import { TrackerScreen } from '../components/workout/TrackerScreen';
 import { PresetProgramScreen } from '../components/profile/PresetProgramScreen';
 import { CustomPlanBuilderScreen } from '../components/profile/CustomPlanBuilderScreen';
+import { BooksLibrary } from './BooksLibrary';
 import { DeltaFeedbackOverlay } from '../components/gamification/GamificationCards';
 import { api } from '../services/api';
 import {
@@ -131,12 +133,13 @@ type RecoveryMuscleStatus = {
   score: number;
 };
 
-type ViewState = 'overview' | 'plan' | 'tracker' | 'video' | 'live' | 'summary' | 'presetPlans' | 'customPlanBuilder';
+type ViewState = 'overview' | 'plan' | 'tracker' | 'video' | 'live' | 'summary' | 'presetPlans' | 'customPlanBuilder' | 'booksPlans';
 
 const WORKOUT_VIEW_ORDER: ViewState[] = [
   'overview',
   'presetPlans',
   'customPlanBuilder',
+  'booksPlans',
   'plan',
   'tracker',
   'video',
@@ -173,6 +176,7 @@ const SCREENSHOT_PROTECTED_WORKOUT_VIEWS = new Set<ViewState>([
   'summary',
   'presetPlans',
   'customPlanBuilder',
+  'booksPlans',
 ]);
 
 const readStoredUser = () => {
@@ -1201,7 +1205,49 @@ export function Workout({
       modalTitle: isArabic ? 'أنشئ خطة تمريني' : 'Create My Workout Plan',
       modalBody: isArabic ? 'اختر طريقة بناء خطتك.' : 'Choose how you want to build your next plan.',
       buildSolo: isArabic ? 'إنشاء بنفسي' : 'Build By Myself',
+      buildSoloDesc: pickLanguage(language, {
+        en: 'Customize split, days & templates',
+        ar: 'خصص التقسيم والأيام والقوالب بنفسك',
+        it: 'Personalizza split, giorni e modelli',
+        fr: 'Personnalisez votre split et vos jours',
+        de: 'Split, Tage und Vorlagen anpassen',
+      }),
+      chooseFromBooks: pickLanguage(language, {
+        en: 'Choose from Books',
+        ar: 'اختر من الكتب',
+        it: 'Scegli dai Libri',
+        fr: 'Choisir depuis les Livres',
+        de: 'Aus Buechern waehlen',
+      }),
+      chooseFromBooksDesc: pickLanguage(language, {
+        en: 'Follow proven hypertrophy programs',
+        ar: 'اتبع برامج تضخيم مجربة وموثوقة',
+        it: 'Segui programmi di ipertrofia collaudati',
+        fr: 'Suivez des programmes d hypertrophie eprouves',
+        de: 'Bewaehrten Hypertrophie-Plaenen folgen',
+      }),
+      recommendedBadge: pickLanguage(language, {
+        en: 'Recommended',
+        ar: 'موصى به',
+        it: 'Consigliato',
+        fr: 'Recommande',
+        de: 'Empfohlen',
+      }),
       withCoach: isArabic ? 'مع مدرب' : 'With Coach',
+      withCoachDesc: pickLanguage(language, {
+        en: 'Request a tailored plan from your coach',
+        ar: 'اطلب خطة مخصصة من مدربك',
+        it: 'Richiedi un piano su misura al coach',
+        fr: 'Demandez un programme sur mesure',
+        de: 'Einen individuellen Plan vom Coach anfragen',
+      }),
+      closeModal: pickLanguage(language, {
+        en: 'Close',
+        ar: 'إغلاق',
+        it: 'Chiudi',
+        fr: 'Fermer',
+        de: 'Schliessen',
+      }),
       chooseCoach: isArabic ? 'اختر مدرباً' : 'Choose a Coach',
       chooseCoachBody: isArabic ? 'اختر مدرباً لإرسال طلب خطة جديدة.' : 'Choose a coach to request a new plan.',
       loadingCoaches: isArabic ? 'جارٍ تحميل المدربين...' : 'Loading coaches...',
@@ -1212,7 +1258,7 @@ export function Workout({
       completedTitle: isArabic ? 'خطة مكتملة' : 'Plan Complete',
       completedSubtitle: isArabic ? 'أنشئ خطة جديدة' : 'Create a new plan',
     }),
-    [isArabic],
+    [isArabic, language],
   );
   const hasStartedTodayWorkout = useMemo(() => {
     if (!todayWorkoutSelection?.workoutKey) return false;
@@ -3015,6 +3061,17 @@ export function Workout({
     );
   }
 
+  if (view === 'booksPlans') {
+    return renderTransitionedView(
+      <BooksLibrary
+        onBack={() => {
+          setView('overview');
+          void loadWorkoutData();
+        }}
+      />
+    );
+  }
+
   if (view === 'overview') {
     return renderTransitionedView(
       <>
@@ -3071,41 +3128,33 @@ export function Workout({
           loading={loading}
           error={loadError}
         />
-        {isPlanChoiceOpen && (
-          <div
-            className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
-            onClick={() => setIsPlanChoiceOpen(false)}
-          >
-            <div
-              dir={isArabic ? 'rtl' : 'ltr'}
-              className={`w-full max-w-sm bg-card border border-white/10 rounded-2xl p-4 space-y-3 ${isArabic ? 'text-right' : 'text-left'}`}
-              onClick={(event) => event.stopPropagation()}
-            >
-              <h3 className="text-white font-semibold text-lg">{renewalCopy.modalTitle}</h3>
-              <p className="text-sm text-text-secondary">{renewalCopy.modalBody}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPlanChoiceOpen(false);
-                  setView('presetPlans');
-                }}
-                className={`w-full bg-white/5 hover:bg-white/10 transition-colors rounded-xl p-3 text-white border border-white/10 ${isArabic ? 'text-right' : 'text-left'}`}
-              >
-                {renewalCopy.buildSolo}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPlanChoiceOpen(false);
-                  setIsCoachPickerOpen(true);
-                }}
-                className={`w-full bg-white/5 hover:bg-white/10 transition-colors rounded-xl p-3 text-white border border-white/10 ${isArabic ? 'text-right' : 'text-left'}`}
-              >
-                {renewalCopy.withCoach}
-              </button>
-            </div>
-          </div>
-        )}
+        <PlanChoiceModal
+          isOpen={isPlanChoiceOpen}
+          isArabic={isArabic}
+          title={renewalCopy.modalTitle}
+          subtitle={renewalCopy.modalBody}
+          buildSoloLabel={renewalCopy.buildSolo}
+          buildSoloDesc={renewalCopy.buildSoloDesc}
+          chooseFromBooksLabel={renewalCopy.chooseFromBooks}
+          chooseFromBooksDesc={renewalCopy.chooseFromBooksDesc}
+          recommendedLabel={renewalCopy.recommendedBadge}
+          withCoachLabel={renewalCopy.withCoach}
+          withCoachDesc={renewalCopy.withCoachDesc}
+          closeLabel={renewalCopy.closeModal}
+          onClose={() => setIsPlanChoiceOpen(false)}
+          onSelectSolo={() => {
+            setIsPlanChoiceOpen(false);
+            setView('presetPlans');
+          }}
+          onSelectBooks={() => {
+            setIsPlanChoiceOpen(false);
+            setView('booksPlans');
+          }}
+          onSelectCoach={() => {
+            setIsPlanChoiceOpen(false);
+            setIsCoachPickerOpen(true);
+          }}
+        />
         {isCoachPickerOpen && (
           <div
             className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"

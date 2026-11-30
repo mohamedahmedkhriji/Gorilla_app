@@ -64,6 +64,7 @@ export const MuscleSvgBadge = memo(function MuscleSvgBadge({
   hideHeadContext = false,
   variant = 'card',
   themeVariant = 'default',
+  highlightColor,
 }: {
   muscle: MuscleThumbnail;
   align?: MuscleSvgBadgeAlign;
@@ -75,6 +76,7 @@ export const MuscleSvgBadge = memo(function MuscleSvgBadge({
   hideHeadContext?: boolean;
   variant?: 'card' | 'bare';
   themeVariant?: 'default' | 'girls';
+  highlightColor?: string;
 }) {
   const paths = useBodyPaths();
   const [storedBody, setStoredBody] = useState<BodyMapBody>(() => getStoredBodyMapBody());
@@ -161,7 +163,12 @@ export const MuscleSvgBadge = memo(function MuscleSvgBadge({
               key={`${slug}-${index}`}
               className={`bm-m l${selected.has(slug) ? 4 : 0}`}
               d={d}
-              style={{ stroke: 'rgb(var(--color-card))', strokeWidth: selected.has(slug) ? 4 : 2.5, strokeLinejoin: 'round' }}
+              style={{
+                ...(selected.has(slug) && highlightColor ? { fill: highlightColor } : {}),
+                stroke: 'rgb(var(--color-card))',
+                strokeWidth: selected.has(slug) ? 4 : 2.5,
+                strokeLinejoin: 'round',
+              }}
             />
           )))}
         </svg>

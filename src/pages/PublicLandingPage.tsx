@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 import { AppLanguage, getActiveLanguage, getStoredLanguage, pickLanguage } from '../services/language';
+import { getLocalMediaUrl } from '../services/workoutMedia';
 
 interface PublicLandingPageProps {
   onGetStarted: () => void;
@@ -27,14 +28,16 @@ const forcedDarkThemeVars: React.CSSProperties = {
   '--color-text-tertiary': '131 149 171',
 } as React.CSSProperties;
 
-const logoModules = import.meta.glob('../../assets/gym_logo/*.{jpg,jpeg,png,webp,avif,gif,svg}', {
-  eager: true,
-  import: 'default',
-}) as Record<string, string>;
-
-const logos = Object.entries(logoModules)
-  .sort(([pathA], [pathB]) => pathA.localeCompare(pathB))
-  .map(([, src]) => src);
+const logos = [
+  '9d631105-f60d-4f63-8ec8-a353b8f6b7e9.png',
+  'ChatGPT Image 12 juil. 2026, 10_16_59.png',
+  'ChatGPT Image 12 juil. 2026, 10_21_44 - Copy.png',
+  'ChatGPT Image 12 juil. 2026, 10_25_18.png',
+  'ChatGPT Image 12 juil. 2026, 11_43_56.png',
+  'ChatGPT Image 12 juil. 2026, 11_45_11.png',
+  'f67f6753-2f60-407c-b035-4f7b55eedd56.png',
+  'samurai.png',
+].map((fileName) => getLocalMediaUrl(`gym_logo/${fileName}`));
 const repeatedLogos = [...logos, ...logos];
 
 const marqueeEdgeFade: React.CSSProperties = {

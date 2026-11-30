@@ -1,8 +1,10 @@
-import benchPressImage from '../../assets/Workout/Bench Press.png';
-import challengeHeroImage from '../../assets/Workout/CHALLENGE.png';
-import deadliftImage from '../../assets/Workout/Deadlift.png';
-import pushUpDuelImage from '../../assets/Workout/Push-Up Duel.png';
-import squatRepRaceImage from '../../assets/Workout/Squat Rep Race.png';
+import { getAppAssetUrl } from './workoutMedia';
+
+const benchPressImage = getAppAssetUrl('Workout/Bench Press.png');
+const challengeHeroImage = getAppAssetUrl('Workout/CHALLENGE.png');
+const deadliftImage = getAppAssetUrl('Workout/Deadlift.png');
+const pushUpDuelImage = getAppAssetUrl('Workout/Push-Up Duel.png');
+const squatRepRaceImage = getAppAssetUrl('Workout/Squat Rep Race.png');
 
 export type FriendChallengeKey =
   | 'push_until_failure'

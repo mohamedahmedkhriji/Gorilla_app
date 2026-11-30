@@ -7,7 +7,9 @@ import {
   Plus,
   Trophy,
 } from 'lucide-react';
-import challengeHeroImage from '../../../assets/Workout/CHALLENGE.png';
+import { getAppAssetUrl } from '../../services/workoutMedia';
+
+const challengeHeroImage = getAppAssetUrl('Workout/CHALLENGE.png');
 import { api } from '../../services/api';
 import {
   compareFriendChallengeValues,

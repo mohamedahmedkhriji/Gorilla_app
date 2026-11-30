@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Sparkles } from 'lucide-react';
 import { Header } from '../components/ui/Header';
 import { Card } from '../components/ui/Card';
-import { getBodyPartImage } from '../services/bodyPartTheme';
+import { MuscleSvgBadge } from '../components/workout/MuscleSvgBadge';
 import { api } from '../services/api';
 import { AppLanguage, getActiveLanguage, getStoredLanguage } from '../services/language';
 import { recordBookApplied } from '../services/bookUsage';
@@ -360,9 +360,15 @@ export function PeachPlanScreen({ onBack }: PeachPlanScreenProps) {
               </div>
               <div className="grid shrink-0 grid-cols-3 gap-2">
                 {day.targetMuscles.slice(0, 3).map((muscle) => (
-                  <div key={`${day.id}-${muscle}`} className="h-10 w-10 overflow-hidden rounded-xl border border-[#E2B4BD]/45 bg-white/65" title={muscle}>
-                    <img src={getBodyPartImage(muscle)} alt={muscle} className="h-full w-full object-cover" />
-                  </div>
+                  <MuscleSvgBadge
+                    key={`${day.id}-${muscle}`}
+                    muscle={{ label: muscle, sourceName: muscle }}
+                    className="h-10 w-10"
+                    figureClassName="h-full"
+                    showLabel={false}
+                    variant="bare"
+                    themeVariant="girls"
+                  />
                 ))}
               </div>
             </div>

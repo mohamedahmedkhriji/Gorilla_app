@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Bell, LoaderCircle } from 'lucide-react';
-import challengeHeroImage from '../../../assets/Workout/CHALLENGE.png';
+import { getAppAssetUrl } from '../../services/workoutMedia';
+
+const challengeHeroImage = getAppAssetUrl('Workout/CHALLENGE.png');
 import { api } from '../../services/api';
 import { dispatchNotificationOpened } from '../../services/notificationEvents';
 import { useAppLanguage } from '../../hooks/useAppLanguage';

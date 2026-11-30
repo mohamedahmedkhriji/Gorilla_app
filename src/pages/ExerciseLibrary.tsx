@@ -1,32 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Heart, Play } from 'lucide-react';
+import { ArrowLeft, Box, Heart, Play } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { Header } from '../components/ui/Header';
 import { ExerciseMedia } from '../components/workout/ExerciseMedia';
 import { MuscleSvgBadge } from '../components/workout/MuscleSvgBadge';
+import {
+  IsolatedMuscleModal,
+  getAnatomyCopy,
+  resolveMuscleAnatomyTarget,
+} from '../components/progress/IsolatedMuscleModal';
 import { api } from '../services/api';
 import { ExerciseRemoteMedia, listExerciseVideoAssets, resolveExerciseVideo } from '../services/exerciseVideos';
+import { getWorkoutCategoryMedia } from '../services/workoutMedia';
 import { AppLanguage, getActiveLanguage, getStoredLanguage, pickLanguage } from '../services/language';
 import { inferExerciseVideoBodyPart, normalizeExerciseVideoLookup } from '../shared/exerciseVideoManifest.js';
 import { useScreenshotProtection } from '../shared/useScreenshotProtection';
-
-const announcementVideoModules = import.meta.glob('../../assets/Workout/annanc/*.mp4', {
-  eager: true,
-  import: 'default',
-}) as Record<string, string>;
-
-const announcementVideosByFilter = Object.entries(announcementVideoModules).reduce<Record<string, string>>((acc, [path, url]) => {
-  const fileName = path.split('/').pop() || '';
-  const baseName = fileName.replace(/\.[^.]+$/, '');
-  const normalizedKey = String(baseName)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-  if (normalizedKey) {
-    acc[normalizedKey] = url;
-  }
-  return acc;
-}, {});
 
 interface ExerciseLibraryProps {
   onBack: () => void;
@@ -338,6 +326,7 @@ export function ExerciseLibrary({
   const [likes, setLikes] = useState<{ [key: string]: { count: number; liked: boolean } }>({});
   const [activeIntroFilter, setActiveIntroFilter] = useState<string | null>(null);
   const [activePreviewKey, setActivePreviewKey] = useState<string | null>(null);
+  const [anatomyModalTarget, setAnatomyModalTarget] = useState<string | null>(null);
   const bodyPartSkeletons = Array.from({ length: 6 }, (_, index) => `body-part-skeleton-${index}`);
   const exerciseSkeletons = Array.from({ length: 6 }, (_, index) => `exercise-skeleton-${index}`);
   const isGirlsTheme = useMemo(
@@ -543,8 +532,7 @@ export function ExerciseLibrary({
   };
 
   const getIntroVideoForFilter = (filter: string) => {
-    const key = normalizeFilterKey(filter);
-    return announcementVideosByFilter[key] || null;
+    return getWorkoutCategoryMedia(filter)?.url || null;
   };
 
   const allVideoAssets = useMemo(
@@ -883,27 +871,48 @@ export function ExerciseLibrary({
                 {section.items.map((filter) => {
                   const label = getMuscleLabel(filter);
                   const isSelected = lastSelectedFilter === filter;
+                  const canInspectAnatomy = Boolean(resolveMuscleAnatomyTarget(filter));
                   return (
-                    <button
-                      key={filter}
-                      onClick={() => handleFilterSelect(filter)}
-                      aria-pressed={isSelected}
-                      className={[
-                        'group rounded-2xl transition-all duration-200 focus:outline-none',
-                        'focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.98]',
-                        isSelected
-                          ? 'ring-1 ring-accent/55'
-                          : 'hover:-translate-y-0.5',
-                      ].join(' ')}
-                    >
-                      <MuscleSvgBadge
-                        muscle={{ label, sourceName: filter }}
-                        align="center"
-                        className="w-full"
-                        figureClassName="h-24 sm:h-28"
-                        themeVariant={isGirlsTheme ? 'girls' : 'default'}
-                      />
-                    </button>
+                    <div key={filter} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => handleFilterSelect(filter)}
+                        aria-pressed={isSelected}
+                        className={[
+                          'group w-full rounded-2xl transition-all duration-200 focus:outline-none',
+                          'focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.98]',
+                          isSelected
+                            ? 'ring-1 ring-accent/55'
+                            : 'hover:-translate-y-0.5',
+                        ].join(' ')}
+                      >
+                        <MuscleSvgBadge
+                          muscle={{ label, sourceName: filter }}
+                          align="center"
+                          className="w-full"
+                          figureClassName="h-24 sm:h-28"
+                          themeVariant={isGirlsTheme ? 'girls' : 'default'}
+                        />
+                      </button>
+                      {canInspectAnatomy && (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setAnatomyModalTarget(filter);
+                          }}
+                          aria-label={`${label} - ${getAnatomyCopy(language).anatomyBtn}`}
+                          className={`absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-sm transition-colors ${
+                            isGirlsTheme
+                              ? 'border-[#E2B4BD]/65 bg-white/90 text-[#795E67] hover:bg-[#F9B2D7]/30'
+                              : 'border-accent/40 bg-[#0B121B]/90 text-accent hover:bg-accent/20'
+                          }`}
+                        >
+                          <Box className="h-2.5 w-2.5" aria-hidden="true" />
+                          <span>3D</span>
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -959,6 +968,46 @@ export function ExerciseLibrary({
 
       {!loading && !error && selectedFilter !== 'All' && (
         <>
+          {resolveMuscleAnatomyTarget(selectedFilter) && (
+            <div className="mb-4 px-4 sm:px-6">
+              <div className={`flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 ${
+                isGirlsTheme
+                  ? 'border-[#E2B4BD]/55 bg-white/80 text-[#4A4A4A]'
+                  : 'border-white/10 bg-[#101824] text-white'
+              }`}>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-white/5">
+                    <MuscleSvgBadge
+                      muscle={{ label: getMuscleLabel(selectedFilter), sourceName: selectedFilter }}
+                      showLabel={false}
+                      variant="bare"
+                      className="h-11 w-11"
+                      figureClassName="h-full"
+                      themeVariant={isGirlsTheme ? 'girls' : 'default'}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold">{getMuscleLabel(selectedFilter)}</div>
+                    <div className={`text-[11px] ${isGirlsTheme ? 'text-[#795E67]' : 'text-text-secondary'}`}>
+                      {getAnatomyCopy(language).modalTag}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAnatomyModalTarget(selectedFilter)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    isGirlsTheme
+                      ? 'border-[#F9B2D7] bg-[#F9B2D7]/28 text-[#4A4A4A] hover:bg-[#F9B2D7]/45'
+                      : 'border-accent/40 bg-accent/15 text-accent hover:bg-accent/25'
+                  }`}
+                >
+                  <Box className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{getAnatomyCopy(language).anatomyBtn}</span>
+                </button>
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-4 px-4 sm:px-6">
             {filteredExercises.map((exercise) => {
               const likeKey = `${exercise.muscle}:${exercise.videoAssetName}`;
@@ -995,6 +1044,7 @@ export function ExerciseLibrary({
                         key={previewKey}
                         src={videoUrl}
                         mediaType={mediaType}
+                        sources={exercise.media}
                         alt={displayName}
                         className="h-full w-full object-cover"
                         videoProps={{
@@ -1089,6 +1139,14 @@ export function ExerciseLibrary({
           />
         </div>
       )}
+
+      <IsolatedMuscleModal
+        isOpen={Boolean(anatomyModalTarget)}
+        targetName={anatomyModalTarget}
+        onClose={() => setAnatomyModalTarget(null)}
+        language={language}
+        isGirlsTheme={isGirlsTheme}
+      />
     </div>
   );
 }

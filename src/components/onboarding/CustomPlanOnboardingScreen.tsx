@@ -1,13 +1,13 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import { api } from '../../services/api';
-import { getBodyPartImage } from '../../services/bodyPartTheme';
 import { stripExercisePrefix } from '../../services/exerciseName';
 import { resolveExerciseVideo, type ExerciseRemoteMedia } from '../../services/exerciseVideos';
 import { localizeCustomPlanName } from '../../services/programI18n';
 import { getOnboardingLanguage } from './onboardingI18n';
 import { playMediaSafely } from '../../shared/mediaPlayback';
 import { ExerciseMedia } from '../workout/ExerciseMedia';
+import { MuscleSvgBadge } from '../workout/MuscleSvgBadge';
 
 interface CustomPlanOnboardingScreenProps {
   onNext: () => void;
@@ -1174,10 +1174,12 @@ export function CustomPlanOnboardingScreen({
                                 : 'border-white/10 bg-background hover:border-white/20'
                             } ${blocked || dayPlan.musclesSaved ? 'opacity-60' : 'opacity-100'}`}
                           >
-                            <img
-                              src={getBodyPartImage(muscle.value)}
-                              alt={getLocalizedMuscleLabel(muscle.value)}
-                              className="h-9 w-9 rounded-lg object-cover"
+                            <MuscleSvgBadge
+                              muscle={{ label: getLocalizedMuscleLabel(muscle.value), sourceName: muscle.value }}
+                              className="h-9 w-9 rounded-lg"
+                              figureClassName="h-full"
+                              showLabel={false}
+                              variant="bare"
                             />
                             <div className="text-xs font-medium text-white">
                               {getLocalizedMuscleLabel(muscle.value)}
@@ -1198,10 +1200,12 @@ export function CustomPlanOnboardingScreen({
                             dayPlan.musclesSaved ? 'opacity-100' : 'hover:border-accent/60'
                           }`}
                         >
-                          <img
-                            src={getBodyPartImage(muscle)}
-                            alt={getLocalizedMuscleLabel(muscle)}
-                            className="h-9 w-9 rounded-lg object-cover"
+                          <MuscleSvgBadge
+                            muscle={{ label: getLocalizedMuscleLabel(muscle), sourceName: muscle }}
+                            className="h-9 w-9 rounded-lg"
+                            figureClassName="h-full"
+                            showLabel={false}
+                            variant="bare"
                           />
                           <span className="text-xs font-medium text-white">
                             {getLocalizedMuscleLabel(muscle)}
@@ -1268,7 +1272,6 @@ export function CustomPlanOnboardingScreen({
                                             src={exercise.videoUrl}
                                             mediaType={exercise.mediaType}
                                             alt={exercise.displayName}
-                                            poster={getBodyPartImage(muscle)}
                                             className="block h-full w-full cursor-pointer bg-black object-cover"
                                             videoProps={{
                                               autoPlay: true,
@@ -1286,10 +1289,12 @@ export function CustomPlanOnboardingScreen({
                                             }}
                                           />
                                         ) : (
-                                          <img
-                                            src={getBodyPartImage(muscle)}
-                                            alt={exercise.displayName}
-                                            className="h-full w-full object-cover"
+                                          <MuscleSvgBadge
+                                            muscle={{ label: exercise.displayName, sourceName: muscle }}
+                                            className="h-full w-full"
+                                            figureClassName="h-full"
+                                            showLabel={false}
+                                            variant="bare"
                                           />
                                         )}
                                         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-black/15 to-black/10" />

@@ -7,7 +7,9 @@ import { BODY_MAP_MUSCLE_NAME, type BodyMapLevels, type BodyMapMuscle } from '..
 import { type BodyMapBody } from '../lib/body-map-body';
 import {
   classifyMuscleAtPoint,
+  fillAnatomyOverlayVertexColors,
   fillMuscleOverlayVertexColors,
+  MUSCLE_ANATOMY_PALETTE,
   SKIN_TONE_PRESETS,
   type MusclePaletteRgb,
   type SkinToneId,
@@ -21,6 +23,10 @@ type BodyMap3DProps = {
   onMuscle?: (muscle: BodyMapMuscle) => void;
   selected?: BodyMapMuscle | null;
   view?: 'front' | 'back' | 'both';
+  colorMode?: 'levels' | 'anatomy';
+  requestedFace?: 'front' | 'back' | null;
+  isolateSelected?: boolean;
+  muscleNames?: Partial<Record<BodyMapMuscle, string>>;
   onWebGLUnsupported?: () => void;
 };
 
@@ -187,6 +193,10 @@ export default function BodyMap3D({
   onMuscle,
   selected = null,
   view = 'both',
+  colorMode = 'levels',
+  requestedFace = null,
+  isolateSelected = false,
+  muscleNames,
   onWebGLUnsupported,
 }: BodyMap3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -228,20 +238,38 @@ export default function BodyMap3D({
   }, []);
 
   const applyOverlayColors = useCallback(
-    (nextLevels: BodyMapLevels, nextSelected: BodyMapMuscle | null, nextPalette: MusclePaletteRgb) => {
+    (
+      nextLevels: BodyMapLevels,
+      nextSelected: BodyMapMuscle | null,
+      nextPalette: MusclePaletteRgb,
+      nextColorMode: 'levels' | 'anatomy',
+      nextIsolateSelected: boolean,
+    ) => {
       const damagedSet = getDamagedLevelsForVariant(className);
       for (const entry of overlaysRef.current) {
-        fillMuscleOverlayVertexColors(
-          entry.positions,
-          entry.normals,
-          entry.colorAttr.array as Float32Array,
-          entry.glowColorAttr.array as Float32Array,
-          entry.vertexMuscles,
-          nextLevels,
-          nextSelected,
-          nextPalette,
-          damagedSet,
-        );
+        if (nextColorMode === 'anatomy') {
+          fillAnatomyOverlayVertexColors(
+            entry.positions,
+            entry.normals,
+            entry.colorAttr.array as Float32Array,
+            entry.glowColorAttr.array as Float32Array,
+            entry.vertexMuscles,
+            nextSelected,
+            nextIsolateSelected,
+          );
+        } else {
+          fillMuscleOverlayVertexColors(
+            entry.positions,
+            entry.normals,
+            entry.colorAttr.array as Float32Array,
+            entry.glowColorAttr.array as Float32Array,
+            entry.vertexMuscles,
+            nextLevels,
+            nextSelected,
+            nextPalette,
+            damagedSet,
+          );
+        }
         entry.colorAttr.needsUpdate = true;
         entry.glowColorAttr.needsUpdate = true;
       }
@@ -251,8 +279,14 @@ export default function BodyMap3D({
 
   useEffect(() => {
     const resolvedPalette = resolvePaletteFromElement(containerRef.current, className);
-    applyOverlayColors(levels, selected, resolvedPalette);
-  }, [levels, selected, className, applyOverlayColors]);
+    applyOverlayColors(levels, selected, resolvedPalette, colorMode, isolateSelected);
+  }, [levels, selected, className, colorMode, isolateSelected, applyOverlayColors]);
+
+  useEffect(() => {
+    if (requestedFace === 'front' || requestedFace === 'back') {
+      targetAzimuthRef.current = requestedFace === 'back' ? Math.PI : 0;
+    }
+  }, [requestedFace, selected]);
 
   useEffect(() => {
     applySkinToneToMaterials(skinTone);
@@ -496,7 +530,7 @@ export default function BodyMap3D({
 
         applySkinToneToMaterials(skinToneRef.current);
         const resolvedPalette = resolvePaletteFromElement(containerRef.current, className);
-        applyOverlayColors(levels, selected, resolvedPalette);
+        applyOverlayColors(levels, selected, resolvedPalette, colorMode, isolateSelected);
         setLoading(false);
       },
       undefined,
@@ -663,11 +697,17 @@ export default function BodyMap3D({
   const displayLevel = displayMuscle ? Math.max(0, Math.min(4, Number(levels[displayMuscle] || 0))) : 0;
   const activePalette = resolvePaletteFromElement(containerRef.current, className);
   const displayDotColor =
-    displayMuscle && displayLevel >= 1
-      ? rgbTupleToCss(activePalette[displayLevel as 1 | 2 | 3 | 4])
-      : displayMuscle
-        ? rgbTupleToCss(activePalette.selected)
-        : null;
+    displayMuscle && colorMode === 'anatomy'
+      ? MUSCLE_ANATOMY_PALETTE[displayMuscle].hex
+      : displayMuscle && displayLevel >= 1
+        ? rgbTupleToCss(activePalette[displayLevel as 1 | 2 | 3 | 4])
+        : displayMuscle
+          ? rgbTupleToCss(activePalette.selected)
+          : null;
+
+  const displayLabel = displayMuscle
+    ? (muscleNames?.[displayMuscle] || BODY_MAP_MUSCLE_NAME[displayMuscle])
+    : 'Drag to rotate 360°';
 
   return (
     <div ref={containerRef} className={`bodymap-3d ${className}`}>
@@ -676,7 +716,7 @@ export default function BodyMap3D({
           {displayDotColor ? (
             <span className="bodymap-3d-dot" style={{ backgroundColor: displayDotColor }} aria-hidden="true" />
           ) : null}
-          {displayMuscle ? BODY_MAP_MUSCLE_NAME[displayMuscle] : 'Drag to rotate 360°'}
+          {displayLabel}
         </span>
 
         <div className="bodymap-3d-actions">

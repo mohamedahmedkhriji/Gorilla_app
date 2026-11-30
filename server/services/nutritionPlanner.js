@@ -1,12 +1,5 @@
 /* eslint-env node */
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..', '..');
-const DATASET_FILE = path.join(ROOT_DIR, 'dataset', 'daily_food_nutrition_dataset.csv');
+import pool from '../database.js';
 
 const cache = {
   foods: null,
@@ -27,38 +20,6 @@ const toKey = (value) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
-
-const parseCsvRow = (line) => {
-  const row = [];
-  let field = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i];
-    const next = line[i + 1];
-
-    if (char === '"') {
-      if (inQuotes && next === '"') {
-        field += '"';
-        i += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-      continue;
-    }
-
-    if (char === ',' && !inQuotes) {
-      row.push(field);
-      field = '';
-      continue;
-    }
-
-    field += char;
-  }
-
-  row.push(field);
-  return row.map((cell) => String(cell ?? '').trim());
-};
 
 const toNumber = (value, fallback = 0) => {
   const parsed = Number(String(value ?? '').trim());
@@ -523,38 +484,31 @@ const addFinalTopUps = ({ meals, foods, usedCounts, targets, goal }) => {
   return nextMeals;
 };
 
-const loadFoodDataset = ({ forceRefresh = false } = {}) => {
+const loadFoodDataset = async ({ forceRefresh = false } = {}) => {
+  const source = 'dataset_food_nutrition';
   if (!forceRefresh && Array.isArray(cache.foods) && cache.foods.length) {
     return {
       foods: cache.foods,
       loadedAt: cache.loadedAt,
-      source: path.basename(DATASET_FILE),
+      source,
     };
   }
 
-  if (!fs.existsSync(DATASET_FILE)) {
-    throw new Error(`Missing dataset file: ${DATASET_FILE}`);
+  const [rows] = await pool.query(
+    `SELECT food_item, category, meal_type, calories_kcal, protein_g, carbohydrates_g, fat_g,
+            fiber_g, sugars_g, sodium_mg, cholesterol_mg, water_intake_ml
+     FROM dataset_food_nutrition
+     ORDER BY id ASC`,
+  );
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('Food nutrition dataset table is empty.');
   }
 
-  const raw = fs.readFileSync(DATASET_FILE, 'utf8');
-  const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
-  const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
-
-  if (lines.length < 2) {
-    throw new Error('Food nutrition dataset is empty.');
-  }
-
-  const header = parseCsvRow(lines[0]).map(toKey);
   const foods = [];
   const seenFoods = new Set();
 
-  for (let i = 1; i < lines.length; i += 1) {
-    const parsed = parseCsvRow(lines[i]);
-    const row = {};
-    for (let j = 0; j < header.length; j += 1) {
-      row[header[j]] = parsed[j] ?? '';
-    }
-
+  for (const row of rows) {
     const food = {
       name: String(row.food_item || '').trim(),
       category: String(row.category || '').trim(),
@@ -591,7 +545,7 @@ const loadFoodDataset = ({ forceRefresh = false } = {}) => {
   return {
     foods,
     loadedAt: cache.loadedAt,
-    source: path.basename(DATASET_FILE),
+    source,
   };
 };
 
@@ -615,7 +569,7 @@ const getTargets = (input = {}) => {
 };
 
 export const generateDailyNutritionPlan = async (input = {}) => {
-  const { foods, loadedAt, source } = loadFoodDataset({ forceRefresh: Boolean(input.forceRefresh) });
+  const { foods, loadedAt, source } = await loadFoodDataset({ forceRefresh: Boolean(input.forceRefresh) });
   const targets = getTargets(input);
   const goal = normalizeGoal(input.goal);
 

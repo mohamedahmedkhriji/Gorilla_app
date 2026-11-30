@@ -2,6 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Header } from '../ui/Header';
 import { HOME_CARD_OVERLAY_CLASS } from '../home/homeCardStyles';
 import { MuscleSvgBadge } from './MuscleSvgBadge';
+import {
+  IsolatedMuscleModal,
+  getAnatomyCopy,
+  resolveMuscleAnatomyTarget,
+} from '../progress/IsolatedMuscleModal';
 import { AppLanguage, LocalizedLanguageRecord, getActiveLanguage, normalizeLocalizedValue } from '../../services/language';
 import { translateProgramText } from '../../services/programI18n';
 import { playMyPlanSound } from '../../services/appSounds';
@@ -792,6 +797,7 @@ export function WorkoutOverviewScreen({
 }: WorkoutOverviewScreenProps) {
   const [language, setLanguage] = useState<AppLanguage>('en');
   const [pendingTodayWorkoutKey, setPendingTodayWorkoutKey] = useState<string | null>(null);
+  const [anatomyModalTarget, setAnatomyModalTarget] = useState<string | null>(null);
   const [styleGender, setStyleGender] = useState(() => readStoredStyleGender());
 
   useEffect(() => {
@@ -1232,19 +1238,44 @@ export function WorkoutOverviewScreen({
                         )}
                       </div>
                     </div>
-                    {workout.localizedMuscles.length > 0 && (
-                      <div className={`mt-3 flex flex-wrap items-center gap-3 ${isArabic ? 'justify-end' : 'justify-start'}`}>
-                        {workout.localizedMuscles.map((muscle) => (
+                  </button>
+                  {workout.localizedMuscles.length > 0 && (
+                    <div className={`relative z-10 mt-3 flex flex-wrap items-center gap-3 ${isArabic ? 'justify-end' : 'justify-start'}`}>
+                      {workout.localizedMuscles.map((muscle) => {
+                        const lookup = muscle.sourceName || muscle.label;
+                        const canInspect = Boolean(resolveMuscleAnatomyTarget(lookup));
+                        return canInspect ? (
+                          <button
+                            key={`${workout.key}-${muscle.label}`}
+                            type="button"
+                            onClick={() => setAnatomyModalTarget(lookup)}
+                            aria-label={`${muscle.label} - ${getAnatomyCopy(language).anatomyBtn}`}
+                            className="group relative rounded-xl transition-transform hover:scale-[1.03] focus:outline-none"
+                          >
+                            <MuscleSvgBadge
+                              muscle={muscle}
+                              align={isArabic ? 'right' : 'left'}
+                              themeVariant={isGirlsTheme ? 'girls' : 'default'}
+                            />
+                            <span className={`pointer-events-none absolute right-1.5 top-1.5 rounded-full border px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider shadow-sm ${
+                              isGirlsTheme
+                                ? 'border-[#E2B4BD] bg-white/95 text-[#795E67]'
+                                : 'border-accent/45 bg-[#0B121B]/90 text-accent'
+                            }`}>
+                              3D
+                            </span>
+                          </button>
+                        ) : (
                           <MuscleSvgBadge
                             key={`${workout.key}-${muscle.label}`}
                             muscle={muscle}
                             align={isArabic ? 'right' : 'left'}
                             themeVariant={isGirlsTheme ? 'girls' : 'default'}
                           />
-                        ))}
-                      </div>
-                    )}
-                  </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   {cardState === 'completed' && workout.isCompletedToday && recommendedCard && (
                     <div className={`relative z-10 mt-3 rounded-xl border px-3 py-2 text-[11px] ${isGirlsTheme ? 'border-[#E2B4BD]/35 bg-white/60 text-[#795E67]' : 'border-white/10 bg-white/5 text-text-secondary'} ${isArabic ? 'text-right' : 'text-left'}`}>
                       <span className={`mr-1 text-[10px] font-semibold uppercase tracking-[0.14em] ${isGirlsTheme ? 'text-[#A87884]' : 'text-text-tertiary'}`}>
@@ -1349,6 +1380,14 @@ export function WorkoutOverviewScreen({
           </div>
         </div>
       )}
+
+      <IsolatedMuscleModal
+        isOpen={Boolean(anatomyModalTarget)}
+        targetName={anatomyModalTarget}
+        onClose={() => setAnatomyModalTarget(null)}
+        language={language}
+        isGirlsTheme={isGirlsTheme}
+      />
     </div>
   );
 }

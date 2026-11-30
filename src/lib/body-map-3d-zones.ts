@@ -40,7 +40,7 @@ export const BODY_MAP_3D_ZONES: MuscleZoneBox[] = [
   { muscle: 'trapezius', cx: 0, cy: 0.56, cz: -0.04, rx: 0.16, ry: 0.085, rz: 0.14, maxNz: 0.45 },
 
   // Shoulders (Deltoids)
-  { muscle: 'deltoids', cx: 0.22, cy: 0.47, cz: 0.0, rx: 0.095, ry: 0.095, rz: 0.13, mirrorX: true },
+  { muscle: 'deltoids', cx: 0.225, cy: 0.47, cz: -0.05, rx: 0.078, ry: 0.072, rz: 0.11, mirrorX: true },
 
   // Chest (Pectorals)
   { muscle: 'chest', cx: 0.09, cy: 0.40, cz: 0.065, rx: 0.115, ry: 0.092, rz: 0.105, mirrorX: true, minNz: 0.1 },
@@ -52,13 +52,13 @@ export const BODY_MAP_3D_ZONES: MuscleZoneBox[] = [
   { muscle: 'serratus', cx: 0.15, cy: 0.27, cz: 0.03, rx: 0.055, ry: 0.072, rz: 0.07, mirrorX: true, minNz: -0.15 },
 
   // Biceps (front of upper arm in A-pose)
-  { muscle: 'biceps', cx: 0.305, cy: 0.32, cz: 0.02, rx: 0.095, ry: 0.105, rz: 0.085, mirrorX: true, minNz: -0.05 },
+  { muscle: 'biceps', cx: 0.315, cy: 0.325, cz: -0.045, rx: 0.095, ry: 0.092, rz: 0.095, mirrorX: true, minNz: 0.02 },
 
   // Triceps (back of upper arm in A-pose)
-  { muscle: 'triceps', cx: 0.305, cy: 0.32, cz: -0.04, rx: 0.095, ry: 0.105, rz: 0.085, mirrorX: true, maxNz: -0.05 },
+  { muscle: 'triceps', cx: 0.315, cy: 0.325, cz: -0.10, rx: 0.10, ry: 0.095, rz: 0.10, mirrorX: true, maxNz: 0.02 },
 
   // Forearms (lower arm in A-pose)
-  { muscle: 'forearm', cx: 0.435, cy: 0.13, cz: 0.0, rx: 0.115, ry: 0.135, rz: 0.10, mirrorX: true },
+  { muscle: 'forearm', cx: 0.445, cy: 0.125, cz: -0.055, rx: 0.10, ry: 0.12, rz: 0.10, mirrorX: true },
 
   // Abs
   { muscle: 'abs', cx: 0, cy: 0.18, cz: 0.065, rx: 0.082, ry: 0.155, rz: 0.095, minNz: 0.18 },
@@ -143,6 +143,103 @@ export type MusclePaletteRgb = {
   4: [number, number, number];
   selected: [number, number, number];
 };
+
+export type AnatomyMuscleMeta = {
+  hex: string;
+  rgb: [number, number, number];
+  face: 'front' | 'back';
+  region: 'upper' | 'core' | 'arms' | 'lower';
+};
+
+export const MUSCLE_ANATOMY_PALETTE: Record<BodyMapMuscle, AnatomyMuscleMeta> = {
+  trapezius: { hex: '#EC4899', rgb: [0.925, 0.282, 0.6], face: 'back', region: 'upper' },
+  deltoids: { hex: '#F97316', rgb: [0.976, 0.451, 0.086], face: 'front', region: 'upper' },
+  chest: { hex: '#EF4444', rgb: [0.937, 0.267, 0.267], face: 'front', region: 'upper' },
+  'upper-back': { hex: '#6366F1', rgb: [0.388, 0.4, 0.945], face: 'back', region: 'upper' },
+  serratus: { hex: '#14B8A6', rgb: [0.078, 0.722, 0.651], face: 'front', region: 'core' },
+  biceps: { hex: '#0EA5E9', rgb: [0.055, 0.647, 0.914], face: 'front', region: 'arms' },
+  triceps: { hex: '#A855F7', rgb: [0.659, 0.333, 0.969], face: 'back', region: 'arms' },
+  forearm: { hex: '#06B6D4', rgb: [0.024, 0.714, 0.831], face: 'front', region: 'arms' },
+  abs: { hex: '#BBFF5C', rgb: [0.733, 1.0, 0.361], face: 'front', region: 'core' },
+  obliques: { hex: '#EAB308', rgb: [0.918, 0.702, 0.031], face: 'front', region: 'core' },
+  'lower-back': { hex: '#F43F5E', rgb: [0.957, 0.247, 0.369], face: 'back', region: 'core' },
+  gluteal: { hex: '#FB7185', rgb: [0.984, 0.443, 0.522], face: 'back', region: 'lower' },
+  quadriceps: { hex: '#22C55E', rgb: [0.133, 0.773, 0.369], face: 'front', region: 'lower' },
+  hamstring: { hex: '#3B82F6', rgb: [0.231, 0.51, 0.965], face: 'back', region: 'lower' },
+  adductors: { hex: '#8B5CF6', rgb: [0.545, 0.361, 0.965], face: 'front', region: 'lower' },
+  'hip-flexors': { hex: '#F59E0B', rgb: [0.961, 0.62, 0.043], face: 'front', region: 'lower' },
+  calves: { hex: '#10B981', rgb: [0.063, 0.725, 0.506], face: 'back', region: 'lower' },
+  tibialis: { hex: '#38BDF8', rgb: [0.22, 0.741, 0.973], face: 'front', region: 'lower' },
+};
+
+/**
+ * Writes per-vertex RGBA colors in anatomy explorer mode where each muscle has its own signature color.
+ */
+export function fillAnatomyOverlayVertexColors(
+  positions: Float32Array,
+  normals: Float32Array | null,
+  outColors: Float32Array,
+  outGlowColors: Float32Array | null,
+  vertexMuscles: Array<{ muscle: BodyMapMuscle; strength: number } | null>,
+  selected: BodyMapMuscle | null,
+  isolateSelected = false,
+) {
+  const count = positions.length / 3;
+
+  for (let i = 0; i < count; i++) {
+    const match = vertexMuscles[i];
+    const outIdx = i * 4;
+
+    if (!match) {
+      outColors[outIdx] = 0;
+      outColors[outIdx + 1] = 0;
+      outColors[outIdx + 2] = 0;
+      outColors[outIdx + 3] = 0;
+      if (outGlowColors) {
+        outGlowColors[outIdx] = 0;
+        outGlowColors[outIdx + 1] = 0;
+        outGlowColors[outIdx + 2] = 0;
+        outGlowColors[outIdx + 3] = 0;
+      }
+      continue;
+    }
+
+    const meta = MUSCLE_ANATOMY_PALETTE[match.muscle];
+    const isSelected = selected === match.muscle;
+    const hasSelection = selected !== null;
+    const rgb = meta.rgb;
+
+    const baseAlpha = !hasSelection
+      ? 0.68
+      : isSelected
+        ? 0.95
+        : isolateSelected
+          ? 0.08
+          : 0.28;
+
+    const softFalloff = Math.pow(match.strength, 0.45);
+    const nzBoost = normals ? 0.92 + 0.08 * Math.abs(normals[i * 3 + 2]) : 1;
+
+    outColors[outIdx] = isSelected ? Math.min(1, rgb[0] * 1.18 + 0.14) : rgb[0];
+    outColors[outIdx + 1] = isSelected ? Math.min(1, rgb[1] * 1.18 + 0.14) : rgb[1];
+    outColors[outIdx + 2] = isSelected ? Math.min(1, rgb[2] * 1.18 + 0.14) : rgb[2];
+    outColors[outIdx + 3] = Math.min(0.96, baseAlpha * softFalloff * nzBoost);
+
+    if (outGlowColors) {
+      if (isSelected) {
+        outGlowColors[outIdx] = rgb[0];
+        outGlowColors[outIdx + 1] = rgb[1];
+        outGlowColors[outIdx + 2] = rgb[2];
+        outGlowColors[outIdx + 3] = 0.85 * softFalloff;
+      } else {
+        outGlowColors[outIdx] = 0;
+        outGlowColors[outIdx + 1] = 0;
+        outGlowColors[outIdx + 2] = 0;
+        outGlowColors[outIdx + 3] = 0;
+      }
+    }
+  }
+}
 
 /**
  * Writes per-vertex RGBA colors for both the lit muscle overlay and the pulsing damage/selection glow.

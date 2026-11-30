@@ -3,8 +3,10 @@ import { createPortal } from 'react-dom';
 import { X, Check, CalendarX2 } from 'lucide-react';
 import { HOME_CARD_OVERLAY_CLASS } from './homeCardStyles';
 import { formatWorkoutDayLabel, formatWorkoutDayShortLabel, normalizeWorkoutDayKey } from '../../services/workoutDayLabel';
-import doneDayIcon from '../../../assets/emoji/done day.png';
-import highWeightIcon from '../../../assets/emoji/high weight.png';
+import { getAppAssetUrl } from '../../services/workoutMedia';
+
+const doneDayIcon = getAppAssetUrl('emoji/done day.png');
+const highWeightIcon = getAppAssetUrl('emoji/high weight.png');
 import { AppLanguage, LocalizedLanguageRecord, getActiveLanguage, getLanguageLocale, getStoredLanguage } from '../../services/language';
 import type { WorkoutAssignmentHistoryEntry } from '../../services/todayWorkoutSelection';
 import { stripExercisePrefix } from '../../services/exerciseName';

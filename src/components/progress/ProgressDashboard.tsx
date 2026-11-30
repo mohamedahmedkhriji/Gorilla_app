@@ -1,12 +1,18 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, ChevronRight, CircleQuestionMark, X } from 'lucide-react';
+import { Box, CalendarDays, ChevronRight, CircleQuestionMark, X } from 'lucide-react';
 import { api } from '../../services/api';
 import { AppLanguage, getActiveLanguage, getStoredLanguage } from '../../services/language';
 import { offlineCacheKeys, readOfflineCacheValue } from '../../services/offlineCache';
 import BodyMap from '../BodyMap';
 import { GirlsPeriodCarousel } from './MuscleRecoveryScreen';
 import { MuscleSvgBadge } from '../workout/MuscleSvgBadge';
+import {
+  ANATOMY_MUSCLE_NAMES,
+  IsolatedMuscleModal,
+  getAnatomyCopy,
+  resolveMuscleAnatomyTarget,
+} from './IsolatedMuscleModal';
 import {
   type BodyMapLevels,
   type BodyMapMuscle,
@@ -24,6 +30,7 @@ interface ProgressDashboardProps {
   onViewReport: () => void;
   onViewTrainingVolume: () => void;
   onViewMuscleReport: () => void;
+  onViewMuscularAnatomy?: () => void;
   onStartWorkout?: () => void;
 }
 
@@ -295,6 +302,7 @@ const PROGRESS_DASHBOARD_I18N = {
     maxVolume: 'Max volume',
     overdue: 'Behind',
     noOverdueMuscles: 'No muscles behind',
+    muscularAnatomy: 'Muscular anatomy',
   },
   ar: {
     title: 'تقدمك',
@@ -346,6 +354,7 @@ const PROGRESS_DASHBOARD_I18N = {
     maxVolume: 'أعلى حجم',
     overdue: 'متأخر',
     noOverdueMuscles: 'لا توجد عضلات متأخرة',
+    muscularAnatomy: 'التشريح العضلي',
   },
   it: {
     title: 'I Tuoi Progressi',
@@ -397,6 +406,7 @@ const PROGRESS_DASHBOARD_I18N = {
     maxVolume: 'Volume massimo',
     overdue: 'In ritardo',
     noOverdueMuscles: 'Nessun muscolo in ritardo',
+    muscularAnatomy: 'Anatomia muscolare',
   },
   fr: {
     title: 'Tes Progres',
@@ -448,6 +458,7 @@ const PROGRESS_DASHBOARD_I18N = {
     maxVolume: 'Volume maximal',
     overdue: 'En retard',
     noOverdueMuscles: 'Aucun muscle en retard',
+    muscularAnatomy: 'Anatomie musculaire',
   },
   de: {
     title: 'Dein Fortschritt',
@@ -499,6 +510,7 @@ const PROGRESS_DASHBOARD_I18N = {
     maxVolume: 'Max. Volumen',
     overdue: 'Rueckstand',
     noOverdueMuscles: 'Keine Muskeln im Rueckstand',
+    muscularAnatomy: 'Muskelanatomie',
   },
 } as const;
 
@@ -665,6 +677,7 @@ function DashboardMuscleMapCard({
   selectedMuscle,
   onMuscleSelect,
   onClearSelection,
+  onInspectAnatomy,
   body,
   copy,
   language,
@@ -677,6 +690,7 @@ function DashboardMuscleMapCard({
   selectedMuscle: BodyMapMuscle | null;
   onMuscleSelect: (muscle: BodyMapMuscle) => void;
   onClearSelection: () => void;
+  onInspectAnatomy?: (muscle: BodyMapMuscle) => void;
   body?: 'male' | 'female';
   copy: typeof PROGRESS_DASHBOARD_I18N.en;
   language: AppLanguage;
@@ -740,6 +754,27 @@ function DashboardMuscleMapCard({
           selected={selectedMuscle}
           onMuscle={onMuscleSelect}
         />
+        {selectedMuscle && onInspectAnatomy && (
+          <div className={`mt-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+            isGirlsTheme ? 'border-[#E2B4BD]/45 bg-[#FFF6F7]' : 'border-white/10 bg-[#0B121B]/80'
+          }`}>
+            <span className={`truncate text-xs font-semibold ${textPrimary}`}>
+              {ANATOMY_MUSCLE_NAMES[language]?.[selectedMuscle] || ANATOMY_MUSCLE_NAMES.en[selectedMuscle]}
+            </span>
+            <button
+              type="button"
+              onClick={() => onInspectAnatomy(selectedMuscle)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                isGirlsTheme
+                  ? 'border-[#F9B2D7] bg-[#F9B2D7]/28 text-[#4A4A4A] hover:bg-[#F9B2D7]/45'
+                  : 'border-accent/40 bg-accent/15 text-accent hover:bg-accent/25'
+              }`}
+            >
+              <Box className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{getAnatomyCopy(language).anatomyBtn}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div className={`mt-4 flex items-center gap-2 text-[10px] ${textTertiary}`}>
@@ -780,6 +815,7 @@ function DashboardMuscleRadarCard({
   selectedMuscle,
   onMuscleSelect,
   onClearSelection,
+  onInspectAnatomy,
   body,
   copy,
   language,
@@ -789,6 +825,7 @@ function DashboardMuscleRadarCard({
   selectedMuscle: string | null;
   onMuscleSelect: (muscle: string) => void;
   onClearSelection: () => void;
+  onInspectAnatomy?: (muscle: string) => void;
   body?: 'male' | 'female';
   copy: typeof PROGRESS_DASHBOARD_I18N.en;
   language: AppLanguage;
@@ -906,15 +943,36 @@ function DashboardMuscleRadarCard({
           );
         })}
       </div>
+
+      {selectedMuscle && onInspectAnatomy && resolveMuscleAnatomyTarget(selectedMuscle) && (
+        <div className="mt-3 flex justify-center">
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onInspectAnatomy(selectedMuscle);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              isGirlsTheme
+                ? 'border-[#F9B2D7] bg-[#F9B2D7]/28 text-[#4A4A4A] hover:bg-[#F9B2D7]/45'
+                : 'border-accent/40 bg-accent/15 text-accent hover:bg-accent/25'
+            }`}
+          >
+            <Box className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{getLocalizedMuscleName(toTitleCase(selectedMuscle), language)} · {getAnatomyCopy(language).anatomyBtn}</span>
+          </button>
+        </div>
+      )}
     </section>
   );
 }
 
-export function ProgressDashboard({ onViewReport, onViewTrainingVolume }: ProgressDashboardProps) {
+export function ProgressDashboard({ onViewReport, onViewTrainingVolume, onViewMuscularAnatomy }: ProgressDashboardProps) {
   const [range, setRange] = useState<VolumeRange>('4w');
   const [bodyMapMode, setBodyMapMode] = useState<BodyMapMode>('30d');
   const [selectedBodyMapMuscle, setSelectedBodyMapMuscle] = useState<BodyMapMuscle | null>(null);
   const [selectedRadarMuscle, setSelectedRadarMuscle] = useState<string | null>(null);
+  const [anatomyModalTarget, setAnatomyModalTarget] = useState<string | null>(null);
   const [stats, setStats] = useState({
     totalWorkouts: 0,
     totalVolumeKg: 0,
@@ -1428,11 +1486,38 @@ export function ProgressDashboard({ onViewReport, onViewTrainingVolume }: Progre
         selectedMuscle={selectedBodyMapMuscle}
         onMuscleSelect={handleBodyMapMuscleSelect}
         onClearSelection={() => setSelectedBodyMapMuscle(null)}
+        onInspectAnatomy={(muscle) => setAnatomyModalTarget(muscle)}
         body={isGirlsTheme ? 'female' : undefined}
         copy={copy}
         language={language}
         isGirlsTheme={isGirlsTheme}
       />
+
+      {onViewMuscularAnatomy && (
+        <button
+          type="button"
+          onClick={onViewMuscularAnatomy}
+          className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold transition-all active:scale-[0.99] ${
+            isGirlsTheme
+              ? 'border-[#E2B4BD]/60 bg-white/80 text-[#4A4A4A] shadow-[0_10px_24px_rgba(226,180,189,0.16)] hover:bg-white'
+              : 'border-[#AFC0D5]/40 bg-[#101824] text-white shadow-[0_10px_24px_rgba(0,0,0,0.22)] hover:border-accent/50 hover:bg-[#152031]'
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${isGirlsTheme ? 'bg-[#F9B2D7]' : 'bg-accent'}`}
+              aria-hidden="true"
+            />
+            <span>{copy.muscularAnatomy}</span>
+          </span>
+          <ChevronRight
+            className={`h-4 w-4 ${language === 'ar' ? 'rotate-180' : ''} ${
+              isGirlsTheme ? 'text-[#795E67]' : 'text-accent'
+            }`}
+            aria-hidden="true"
+          />
+        </button>
+      )}
 
       {isGirlsTheme ? <GirlsPeriodCarousel language={language} /> : null}
 
@@ -1441,6 +1526,7 @@ export function ProgressDashboard({ onViewReport, onViewTrainingVolume }: Progre
         selectedMuscle={selectedRadarMuscle}
         onMuscleSelect={setSelectedRadarMuscle}
         onClearSelection={() => setSelectedRadarMuscle(null)}
+        onInspectAnatomy={(muscle) => setAnatomyModalTarget(muscle)}
         body={isGirlsTheme ? 'female' : undefined}
         copy={copy}
         language={language}
@@ -1495,6 +1581,14 @@ export function ProgressDashboard({ onViewReport, onViewTrainingVolume }: Progre
         </div>,
         document.body,
       )}
+
+      <IsolatedMuscleModal
+        isOpen={Boolean(anatomyModalTarget)}
+        targetName={anatomyModalTarget}
+        onClose={() => setAnatomyModalTarget(null)}
+        language={language}
+        isGirlsTheme={isGirlsTheme}
+      />
     </div>);
 
 }

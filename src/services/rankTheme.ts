@@ -1,10 +1,14 @@
-const bronzeBadge = new URL('../../assets/Ranking/Bronze.png', import.meta.url).href;
-const silverBadge = new URL('../../assets/Ranking/Silver.png', import.meta.url).href;
-const goldBadge = new URL('../../assets/Ranking/Gold.png', import.meta.url).href;
-const platinumBadge = new URL('../../assets/Ranking/Platinum.png', import.meta.url).href;
-const diamondBadge = new URL('../../assets/Ranking/Diamond.png', import.meta.url).href;
+import { getLocalMediaUrl } from './workoutMedia';
 
-export const rankTopScoreIcon = new URL('../../assets/Ranking/TOP SCARE ALL TIME.png', import.meta.url).href;
+const rankingUrl = (fileName: string) => getLocalMediaUrl(`Ranking/${fileName}`);
+
+const bronzeBadge = rankingUrl('Bronze.png');
+const silverBadge = rankingUrl('Silver.png');
+const goldBadge = rankingUrl('Gold.png');
+const platinumBadge = rankingUrl('Platinum.png');
+const diamondBadge = rankingUrl('Diamond.png');
+
+export const rankTopScoreIcon = rankingUrl('TOP SCARE ALL TIME.png');
 
 const normalizeRankName = (value: unknown) => String(value || '').trim().toLowerCase();
 

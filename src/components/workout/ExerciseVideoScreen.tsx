@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { MuscleSvgBadge } from './MuscleSvgBadge';
+import {
+  IsolatedMuscleModal,
+  getAnatomyCopy,
+  resolveMuscleAnatomyTarget,
+} from '../progress/IsolatedMuscleModal';
 import { api } from '../../services/api';
 import { resolveExerciseVideo, resolveExerciseVideoUrl, type ExerciseRemoteMedia } from '../../services/exerciseVideos';
 import { LocalizedLanguageRecord, getActiveLanguage, getStoredLanguage } from '../../services/language';
 import { stripExercisePrefix } from '../../services/exerciseName';
+import { getWorkoutCardioGuideMedia } from '../../services/workoutMedia';
 import { playMediaSafely } from '../../shared/mediaPlayback';
 import { useScreenshotProtection } from '../../shared/useScreenshotProtection';
 import { getStoredAppUser } from '../../shared/authStorage';
-import cardioManVideoUrl from '../../../assets/Workout/body part/cardio/cardio man.mp4';
-import cardioWomanVideoUrl from '../../../assets/Workout/body part/cardio/cardio woman.mp4';
-import genericCardioPlaceholderVideoUrl from '../../../assets/intro.mp4';
 import { ExerciseMedia } from './ExerciseMedia';
 
 interface ExerciseVideoScreenProps {
@@ -47,6 +50,8 @@ const normalizeLookup = (value?: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+
+const isRemoteMediaUrl = (value?: string | null) => /^https?:\/\//i.test(String(value || '').trim());
 
 const toTitleCase = (value = '') =>
   String(value || '')
@@ -563,6 +568,7 @@ export function ExerciseVideoScreen({ onBack, exercise }: ExerciseVideoScreenPro
   const [isPlaying, setIsPlaying] = useState(false);
   const [videoCurrentTime, setVideoCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
+  const [anatomyModalTarget, setAnatomyModalTarget] = useState<string | null>(null);
   const [catalogPrimaryMuscleDistribution, setCatalogPrimaryMuscleDistribution] = useState<MuscleDistributionEntry[]>([]);
   const displayExerciseName = getDisplayExerciseName(exercise?.name);
   const isCardioContext = isCardioExerciseContext(exercise);
@@ -571,9 +577,7 @@ export function ExerciseVideoScreen({ onBack, exercise }: ExerciseVideoScreenPro
     return shouldUseGirlsExerciseVideoTheme(storedUser, readExerciseVideoStyleGender());
   })();
   const preferredMediaAudience = isGirlsTheme ? 'female' : 'male';
-  const cardioGuideVideoUrl = preferredMediaAudience === 'female'
-    ? cardioWomanVideoUrl
-    : cardioManVideoUrl;
+  const cardioGuideVideoUrl = getWorkoutCardioGuideMedia(preferredMediaAudience).url;
   const pageClassName = isGirlsTheme
     ? 'flex-1 flex flex-col h-full overflow-y-auto px-4 sm:px-6 bg-[radial-gradient(circle_at_top_left,rgba(249,178,215,0.22),transparent_34%),radial-gradient(circle_at_85%_8%,rgba(207,236,243,0.34),transparent_32%),linear-gradient(180deg,#FFF5F5_0%,#F7D6D0_52%,#FFF5F5_100%)] text-[#4A4A4A]'
     : 'flex-1 flex flex-col h-full bg-background overflow-y-auto px-4 sm:px-6';
@@ -656,7 +660,7 @@ export function ExerciseVideoScreen({ onBack, exercise }: ExerciseVideoScreenPro
     media: exercise?.media,
     preferredAudience: preferredMediaAudience,
   });
-  const resolvedVideoUrlFromExercise = resolvedVideoMatch.url || exercise?.video || resolveExerciseVideoUrl({
+  const resolvedVideoUrlFromExercise = resolvedVideoMatch.url || (isRemoteMediaUrl(exercise?.video) ? exercise?.video : null) || resolveExerciseVideoUrl({
     name: exercise?.name,
     muscle: primaryMuscle,
     bodyPart: targetMuscles.join(', ') || String(exercise?.anatomy || exercise?.muscle || ''),
@@ -665,15 +669,38 @@ export function ExerciseVideoScreen({ onBack, exercise }: ExerciseVideoScreenPro
     media: exercise?.media,
     preferredAudience: preferredMediaAudience,
   }) || undefined;
-  const shouldUseCardioGuideVideo = isCardioContext && (
-    !resolvedVideoUrlFromExercise
-    || resolvedVideoUrlFromExercise === genericCardioPlaceholderVideoUrl
-  );
+  const shouldUseCardioGuideVideo = isCardioContext && !resolvedVideoUrlFromExercise;
   const resolvedVideoUrl = shouldUseCardioGuideVideo
     ? cardioGuideVideoUrl
     : resolvedVideoUrlFromExercise;
   const resolvedMediaType = shouldUseCardioGuideVideo ? 'video' : (resolvedVideoMatch.mediaType || 'video');
   const isResolvedVideo = resolvedMediaType === 'video';
+  const mediaSources = [
+    resolvedVideoUrl ? { url: resolvedVideoUrl, mediaType: resolvedMediaType } : null,
+    ...(Array.isArray(exercise?.media) ? exercise.media : []),
+  ]
+    .filter((entry): entry is ExerciseRemoteMedia => Boolean(entry?.url && isRemoteMediaUrl(entry.url)))
+    .reduce<ExerciseRemoteMedia[]>((acc, entry) => {
+      if (acc.some((item) => item.url === entry.url)) return acc;
+      acc.push(entry);
+      return acc;
+    }, []);
+  const [activeMediaIndex, setActiveMediaIndex] = useState(0);
+  const activeMedia = mediaSources[activeMediaIndex] || mediaSources[0] || null;
+  const activeMediaUrl = activeMedia?.url || null;
+  const activeMediaType = activeMedia?.mediaType || resolvedMediaType;
+  const isActiveVideo = activeMediaType === 'video';
+
+  const advanceMediaSource = () => {
+    setActiveMediaIndex((current) => (
+      current + 1 < mediaSources.length ? current + 1 : current
+    ));
+  };
+
+  useEffect(() => {
+    setActiveMediaIndex(0);
+  }, [resolvedVideoUrl, exercise?.media]);
+
   useEffect(() => {
     let cancelled = false;
     const exerciseCatalogId = Number(exercise?.exerciseCatalogId || 0) || null;
@@ -738,7 +765,7 @@ export function ExerciseVideoScreen({ onBack, exercise }: ExerciseVideoScreenPro
     video.pause();
     video.playbackRate = 1;
     video.load();
-  }, [resolvedVideoUrl]);
+  }, [activeMediaUrl]);
 
   useEffect(() => {
     return () => {
@@ -770,18 +797,48 @@ export function ExerciseVideoScreen({ onBack, exercise }: ExerciseVideoScreenPro
 
     return (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {visibleMuscles.map((muscle) => (
-          <MuscleSvgBadge
-            key={muscle.name}
-            muscle={{
-              label: toLocalizedSubMuscle(muscle.name),
-              sourceName: muscle.name || muscle.baseMuscle || primaryMuscle,
-            }}
-            className="w-full"
-            figureClassName="h-24 sm:h-28"
-            themeVariant={isGirlsTheme ? 'girls' : 'default'}
-          />
-        ))}
+        {visibleMuscles.map((muscle) => {
+          const lookup = muscle.name || muscle.baseMuscle || primaryMuscle;
+          const localizedLabel = toLocalizedSubMuscle(muscle.name);
+          const canInspect = Boolean(resolveMuscleAnatomyTarget(lookup));
+          return canInspect ? (
+            <button
+              key={muscle.name}
+              type="button"
+              onClick={() => setAnatomyModalTarget(lookup)}
+              aria-label={`${localizedLabel} - ${getAnatomyCopy(language).anatomyBtn}`}
+              className="group relative w-full rounded-2xl text-left transition-transform hover:scale-[1.02] focus:outline-none"
+            >
+              <MuscleSvgBadge
+                muscle={{
+                  label: localizedLabel,
+                  sourceName: lookup,
+                }}
+                className="w-full"
+                figureClassName="h-24 sm:h-28"
+                themeVariant={isGirlsTheme ? 'girls' : 'default'}
+              />
+              <span className={`pointer-events-none absolute right-2 top-2 rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shadow-sm ${
+                isGirlsTheme
+                  ? 'border-[#E2B4BD] bg-white/95 text-[#795E67]'
+                  : 'border-accent/45 bg-[#0B121B]/90 text-accent'
+              }`}>
+                3D
+              </span>
+            </button>
+          ) : (
+            <MuscleSvgBadge
+              key={muscle.name}
+              muscle={{
+                label: localizedLabel,
+                sourceName: lookup,
+              }}
+              className="w-full"
+              figureClassName="h-24 sm:h-28"
+              themeVariant={isGirlsTheme ? 'girls' : 'default'}
+            />
+          );
+        })}
       </div>
     );
   };
@@ -912,18 +969,18 @@ export function ExerciseVideoScreen({ onBack, exercise }: ExerciseVideoScreenPro
         className={videoFrameClassName}
         style={{ minHeight: 'clamp(16rem, 46vh, 24rem)', maxHeight: '72vh' }}
       >
-        {resolvedVideoUrl ? (
+        {activeMediaUrl ? (
           <>
-            {isResolvedVideo ? (
+            {isActiveVideo ? (
               <>
                 <video
-                  key={resolvedVideoUrl}
+                  key={activeMediaUrl}
                   ref={videoRef}
                   playsInline
                   disablePictureInPicture
                   preload="metadata"
                   className={`${videoElementClassName} cursor-pointer select-none`}
-                  src={resolvedVideoUrl}
+                  src={activeMediaUrl}
                   onClick={handleVideoClick}
                   onPointerDown={handleVideoPointerDown}
                   onPointerUp={stopHoldScrub}
@@ -936,6 +993,7 @@ export function ExerciseVideoScreen({ onBack, exercise }: ExerciseVideoScreenPro
                   }}
                   onDurationChange={(event) => setVideoDuration(event.currentTarget.duration || 0)}
                   onTimeUpdate={(event) => setVideoCurrentTime(event.currentTarget.currentTime || 0)}
+                  onError={advanceMediaSource}
                   onPlay={() => setIsPlaying(true)}
                   onPause={() => setIsPlaying(false)}
                   onEnded={(event) => {
@@ -962,8 +1020,9 @@ export function ExerciseVideoScreen({ onBack, exercise }: ExerciseVideoScreenPro
               </>
             ) : (
               <ExerciseMedia
-                src={resolvedVideoUrl}
-                mediaType={resolvedMediaType}
+                src={activeMediaUrl}
+                mediaType={activeMediaType}
+                sources={mediaSources}
                 alt={displayExerciseName}
                 className={videoElementClassName}
                 imageProps={{ draggable: false }}
@@ -1001,6 +1060,14 @@ export function ExerciseVideoScreen({ onBack, exercise }: ExerciseVideoScreenPro
           ) : null}
 
       </div>
+
+      <IsolatedMuscleModal
+        isOpen={Boolean(anatomyModalTarget)}
+        targetName={anatomyModalTarget}
+        onClose={() => setAnatomyModalTarget(null)}
+        language={language}
+        isGirlsTheme={isGirlsTheme}
+      />
     </div>);
 
 }

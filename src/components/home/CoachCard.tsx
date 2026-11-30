@@ -3,7 +3,9 @@ import { Card } from '../ui/Card';
 import { MessageSquare } from 'lucide-react';
 import { api } from '../../services/api';
 import { emojiCoachSupportBg, emojiRightArrow } from '../../services/emojiTheme';
-import coachSupportLogo from '../../../assets/emoji/coach.png';
+import { getAppAssetUrl } from '../../services/workoutMedia';
+
+const coachSupportLogo = getAppAssetUrl('emoji/coach.png');
 import { pickLanguage } from '../../services/language';
 import { useAppLanguage } from '../../hooks/useAppLanguage';
 

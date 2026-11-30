@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Sparkles } from 'lucide-react';
 import { Header } from '../components/ui/Header';
 import { Card } from '../components/ui/Card';
-import { getBodyPartImage } from '../services/bodyPartTheme';
+import { MuscleSvgBadge } from '../components/workout/MuscleSvgBadge';
 import { api } from '../services/api';
 import { AppLanguage, LocalizedLanguageRecord, getActiveLanguage, getStoredLanguage } from '../services/language';
 import { recordBookApplied } from '../services/bookUsage';
@@ -1046,9 +1046,14 @@ export function T2PlanScreen({ onBack }: T2PlanScreenProps) {
                   {day.targetMuscles && day.targetMuscles.length > 0 && (
                     <div className="grid shrink-0 grid-cols-3 gap-2">
                       {day.targetMuscles.slice(0, 3).map((muscle) => (
-                        <div key={`${day.dayLabel}-${muscle}`} className="h-10 w-10 overflow-hidden rounded-xl border border-white/10 bg-white/5" title={muscle}>
-                          <img src={getBodyPartImage(muscle)} alt={muscle} className="h-full w-full object-cover" />
-                        </div>
+                        <MuscleSvgBadge
+                          key={`${day.dayLabel}-${muscle}`}
+                          muscle={{ label: muscle, sourceName: muscle }}
+                          className="h-10 w-10"
+                          figureClassName="h-full"
+                          showLabel={false}
+                          variant="bare"
+                        />
                       ))}
                     </div>
                   )}

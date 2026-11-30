@@ -2,12 +2,14 @@ import React, { useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { getOnboardingLanguage } from './onboardingI18n';
-import ectomorphMenImage from '../../../assets/body type/Ectomorphe men.png';
-import ectomorphWomenImage from '../../../assets/body type/Ectomorphe women.png';
-import mesomorphMenImage from '../../../assets/body type/mesomorph men.png';
-import mesomorphWomenImage from '../../../assets/body type/mesomorph women.png';
-import endomorphMenImage from '../../../assets/body type/endomorph men.png';
-import endomorphWomenImage from '../../../assets/body type/endomorph women.png';
+import { getAppAssetUrl } from '../../services/workoutMedia';
+
+const ectomorphMenImage = getAppAssetUrl('body type/Ectomorphe men.png');
+const ectomorphWomenImage = getAppAssetUrl('body type/Ectomorphe women.png');
+const mesomorphMenImage = getAppAssetUrl('body type/mesomorph men.png');
+const mesomorphWomenImage = getAppAssetUrl('body type/mesomorph women.png');
+const endomorphMenImage = getAppAssetUrl('body type/endomorph men.png');
+const endomorphWomenImage = getAppAssetUrl('body type/endomorph women.png');
 
 type BodyTypeId = 'ectomorph' | 'mesomorph' | 'endomorph';
 type GenderShape = 'man' | 'woman';
