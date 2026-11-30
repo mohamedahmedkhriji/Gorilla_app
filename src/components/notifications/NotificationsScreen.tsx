@@ -392,10 +392,11 @@ export function NotificationsScreen({ onBack, onOpenAcceptedChallenge, onOpenRep
       setItems((current) => current.map((item) => {
         const itemData = parseNotificationData(item.data);
         const itemFriendshipId = toPositiveInt(itemData.friendshipId);
-        const sameFriendRequest = item.type === 'friend_request' && itemFriendshipId === friendshipId;
+        const itemType = resolveNotificationType(item, itemData);
+        const sameFriendRequest = itemType === 'friend_request' && itemFriendshipId === friendshipId;
         if (!sameFriendRequest && item.id !== notification.id) return item;
 
-        if (item.type !== 'friend_request') {
+        if (itemType !== 'friend_request') {
           return {
             ...item,
             unread: false,

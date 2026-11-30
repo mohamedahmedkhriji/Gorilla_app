@@ -1182,15 +1182,14 @@ export function ProgressDashboard({ onViewReport, onViewTrainingVolume, onViewMu
         const programFallback = buildProgramDistribution(programData);
         if (programFallback.length > 0) {
           setMuscleDistribution(programFallback);
-          return;
-        }
-
-        const fallbackResponse = await api.getMuscleDistribution(userId, 30);
-        const fallbackTop = Array.isArray(fallbackResponse?.distribution) ? fallbackResponse.distribution.slice(0, 3) : [];
-        if (fallbackTop.length > 0) {
-          setMuscleDistribution(normalizeDistributionItems(fallbackTop));
         } else {
-          setMuscleDistribution([]);
+          const fallbackResponse = await api.getMuscleDistribution(userId, 30);
+          const fallbackTop = Array.isArray(fallbackResponse?.distribution) ? fallbackResponse.distribution.slice(0, 3) : [];
+          if (fallbackTop.length > 0) {
+            setMuscleDistribution(normalizeDistributionItems(fallbackTop));
+          } else {
+            setMuscleDistribution([]);
+          }
         }
       }
     } catch (error) {

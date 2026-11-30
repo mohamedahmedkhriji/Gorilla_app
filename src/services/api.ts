@@ -1275,7 +1275,7 @@ export const api = {
     const res = await fetch(`${API_URL}/notifications/${userId}`, {
       method: 'DELETE'
     });
-    return res.json();
+    return parseApiResponse(res, 'Failed to clear notifications');
   },
 
   getNotificationSettings: async (userId: number) => {

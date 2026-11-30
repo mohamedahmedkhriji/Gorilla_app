@@ -10,7 +10,7 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "preview": "vite preview",
     "server": "node server/index.js",
-    "dev:server": "node --watch server/index.js",
+    "dev:server": "node --watch-path=server server/index.js",
     "start": "node scripts/start-dev.mjs",
     "db:ensure-local": "node scripts/ensure-local-db.mjs",
     "icons:sync": "node scripts/sync-mobile-icons.mjs",

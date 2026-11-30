@@ -12539,7 +12539,7 @@ router.post('/friends/request', authMutationRateLimit, requireAuth('user'), requ
           entityType: 'friendship',
           entityId: friendshipId,
           data: { friendshipId, fromUserId, requestType: 'friendship' },
-          notificationKey: `FRIEND_INVITATION:${friendshipId}`,
+          notificationKey: `FRIEND_INVITATION:${friendshipId}:${Date.now()}`,
         });
       } catch (notifyError) {
         console.warn('Friend request notification skipped:', notifyError?.message || notifyError);
@@ -12637,7 +12637,7 @@ router.post('/friends/respond', authMutationRateLimit, requireAuth('user'), requ
     const [requestNotificationRows] = await conn.execute(
       `SELECT id, data
        FROM notifications
-       WHERE user_id = ? AND type = 'friend_request'`,
+       WHERE user_id = ? AND type IN ('friend_request', 'FRIEND_INVITATION')`,
       [userId],
     );
 

@@ -27,7 +27,7 @@ const SOCKET_URL =
   );
 
 const socket = io(SOCKET_URL, {
-  transports: ['websocket', 'polling'],
+  transports: ['polling', 'websocket'],
   autoConnect: false,
   reconnection: true,
   reconnectionAttempts: 8,
@@ -66,9 +66,13 @@ socket.on('disconnect', () => {
 });
 
 socket.on('connect_error', (error: Error) => {
+  const message = String(error?.message || 'Connection failed');
+  if (message === 'Authentication required' || message === 'Invalid session') {
+    socket.disconnect();
+  }
   if (hasLoggedConnectError) return;
   hasLoggedConnectError = true;
-  console.warn('Socket unavailable:', error?.message || 'Connection failed');
+  console.warn('Socket unavailable:', message);
 });
 
 socket.on('notification:new', (notification: Record<string, unknown>) => {
@@ -78,9 +82,11 @@ socket.on('notification:new', (notification: Record<string, unknown>) => {
 export const socketService = {
   connect: (id: number, type: 'user' | 'coach') => {
     if (!id || !type) return;
+    const token = getSocketAuthToken();
+    if (!token) return;
     clearPendingDisconnect();
     pendingJoin = { id, type };
-    socket.auth = { token: getSocketAuthToken() };
+    socket.auth = { token };
     if (!socket.connected && !socket.active) {
       socket.connect();
     }
