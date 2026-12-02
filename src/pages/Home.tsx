@@ -3628,7 +3628,7 @@ export function Home({
               <HomeQuickActionButton
                 label={homeCopy.shop}
                 Icon={ShoppingBag}
-                onClick={() => setView('shop')}
+                onClick={() => setIsComingSoonOpen(true)}
                 coachmarkTargetId="home_shop_card"
                 isGirlsTheme={isGirlsTheme}
                 tone="amber"
